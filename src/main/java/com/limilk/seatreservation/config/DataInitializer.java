@@ -51,6 +51,7 @@ public class DataInitializer implements CommandLineRunner {
     public void run(String... args) {
         if (userRepository.count() > 0) {
             log.info("检测到已有数据，跳过初始化");
+            backfillTags();
             return;
         }
         log.info("开始初始化演示数据...");
@@ -107,10 +108,47 @@ public class DataInitializer implements CommandLineRunner {
         int no = 1;
         for (int r = 1; r <= rows; r++) {
             for (int c = 1; c <= cols; c++) {
-                seats.add(new Seat(room, String.format("%s-%02d", prefix, no), r, c));
+                Seat seat = new Seat(room, String.format("%s-%02d", prefix, no), r, c);
+                seat.setTags(tagsOf(room, c, cols));
+                seats.add(seat);
                 no++;
             }
         }
         return seatRepository.saveAll(seats);
+    }
+
+    /**
+     * 标签规则（汇报时可以直接讲这三点）：
+     * - 靠窗：每排的第一列和最后一列
+     * - 带插座：一楼自习室 A 整层都有
+     * - 安静区：二楼阅览室 B 整层都算
+     */
+    private String tagsOf(Room room, int col, int colCount) {
+        List<String> tags = new ArrayList<>();
+        if (col == 1 || col == colCount) {
+            tags.add("WINDOW");
+        }
+        if (room.getName().contains("A")) {
+            tags.add("PLUG");
+        } else {
+            tags.add("QUIET");
+        }
+        return String.join(",", tags);
+    }
+
+    /** 老库里座位还没有标签时补一次，避免重启后筛选功能失效 */
+    private void backfillTags() {
+        List<Seat> all = seatRepository.findAll();
+        int fixed = 0;
+        for (Seat seat : all) {
+            if (seat.getTags() == null || seat.getTags().isBlank()) {
+                seat.setTags(tagsOf(seat.getRoom(), seat.getColNo(), seat.getRoom().getColCount()));
+                fixed++;
+            }
+        }
+        if (fixed > 0) {
+            seatRepository.saveAll(all);
+            log.info("补齐座位标签：{} 个", fixed);
+        }
     }
 }

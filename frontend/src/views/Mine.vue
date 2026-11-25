@@ -1,21 +1,32 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import QRCode from 'qrcode'
 import { reservationApi } from '../api'
 import { userStore } from '../store/user'
 
 const list = ref([])
 const loading = ref(false)
 
+// 扫码签到弹窗
+const qrVisible = ref(false)
+const qrImage = ref('')
+const qrCode = ref('')
+const qrItem = ref(null)
+const scanning = ref(false)
+
 const tagType = {
   BOOKED: 'warning',
+  AWAY: 'primary',
   CHECKED_IN: 'success',
   COMPLETED: 'info',
   CANCELLED: 'info',
   NO_SHOW: 'danger'
 }
 
-const activeCount = computed(() => list.value.filter((r) => r.status === 'BOOKED' || r.status === 'CHECKED_IN').length)
+const activeCount = computed(() =>
+  list.value.filter((r) => ['BOOKED', 'CHECKED_IN', 'AWAY'].includes(r.status)).length
+)
 
 async function load() {
   loading.value = true
@@ -32,6 +43,63 @@ async function checkin(item) {
   try {
     await reservationApi.checkin(item.id)
     ElMessage.success('签到成功，座位已锁定')
+    await load()
+  } catch (e) {
+    await load()
+  }
+}
+
+/** 生成签到二维码：后端只给一个签到码，图形由前端画 */
+async function openQr(item) {
+  try {
+    const code = await reservationApi.checkinCode(item.id)
+    qrCode.value = code
+    qrItem.value = item
+    qrImage.value = await QRCode.toDataURL(code, { width: 220, margin: 1 })
+    qrVisible.value = true
+  } catch (e) {
+    await load()
+  }
+}
+
+/** 模拟"扫码"：扫码枪/手机读到的就是这个签到码，这里直接回传给后端 */
+async function simulateScan() {
+  scanning.value = true
+  try {
+    await reservationApi.checkinByCode(qrCode.value)
+    qrVisible.value = false
+    ElMessage.success('扫码签到成功')
+    await load()
+  } catch (e) {
+    await load()
+  } finally {
+    scanning.value = false
+  }
+}
+
+async function goAway(item) {
+  try {
+    await ElMessageBox.confirm(
+      `座位会为你保留 30 分钟，超时未回将自动释放（${item.seatCode}）。`,
+      '暂离',
+      { confirmButtonText: '确定暂离', cancelButtonText: '取消', type: 'warning' }
+    )
+  } catch (e) {
+    return
+  }
+  try {
+    await reservationApi.away(item.id)
+    ElMessage.success('已进入暂离，座位保留 30 分钟')
+    await load()
+  } catch (e) {
+    await load()
+  }
+}
+
+async function comeBack(item) {
+  try {
+    await reservationApi.back(item.id)
+    ElMessage.success('欢迎回来，座位继续使用')
     await load()
   } catch (e) {
     await load()
@@ -85,6 +153,9 @@ onMounted(load)
           </div>
           <div class="line2">{{ item.date }} · {{ item.start }} - {{ item.end }}</div>
           <div class="line3" v-if="item.checkinAt">签到时间 {{ item.checkinAt }}</div>
+          <div class="line3 away" v-if="item.status === 'AWAY'">
+            暂离中，剩余 {{ item.awayLeftMinutes ?? 0 }} 分钟（截止 {{ item.awayUntil }}）
+          </div>
         </div>
 
         <div class="actions">
@@ -95,6 +166,23 @@ onMounted(load)
             @click="checkin(item)"
           >签到</el-button>
           <el-button
+            v-if="item.status === 'BOOKED'"
+            type="success"
+            size="small"
+            @click="openQr(item)"
+          >签到码</el-button>
+          <el-button
+            v-if="item.canAway"
+            size="small"
+            @click="goAway(item)"
+          >暂离</el-button>
+          <el-button
+            v-if="item.canBack"
+            type="primary"
+            size="small"
+            @click="comeBack(item)"
+          >回到座位</el-button>
+          <el-button
             v-if="item.canCancel"
             size="small"
             @click="cancel(item)"
@@ -102,6 +190,19 @@ onMounted(load)
         </div>
       </div>
     </el-card>
+
+    <el-dialog v-model="qrVisible" title="签到二维码" width="360px" align-center>
+      <div class="qr-wrap">
+        <img v-if="qrImage" :src="qrImage" alt="签到二维码" class="qr-img" />
+        <div class="qr-code">{{ qrCode }}</div>
+        <div class="qr-tip">
+          到馆后在座位旁的签到二维码处扫码；演示环境点击下方按钮模拟"扫一下"
+        </div>
+        <el-button type="primary" :loading="scanning" @click="simulateScan" style="width: 100%">
+          模拟扫码签到
+        </el-button>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
@@ -178,8 +279,42 @@ onMounted(load)
   margin-top: 4px;
 }
 
+.line3.away {
+  color: #d98520;
+}
+
 .actions {
   display: flex;
   gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.qr-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.qr-img {
+  width: 220px;
+  height: 220px;
+  border: 1px solid #e8eaf0;
+  border-radius: 10px;
+}
+
+.qr-code {
+  font-family: Consolas, monospace;
+  font-size: 13px;
+  color: #5b6478;
+  letter-spacing: 1px;
+}
+
+.qr-tip {
+  font-size: 12px;
+  color: #9aa0ad;
+  text-align: center;
+  line-height: 1.6;
 }
 </style>

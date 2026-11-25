@@ -10,6 +10,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 public interface ReservationRepository extends JpaRepository<Reservation, Long> {
 
@@ -54,4 +55,7 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
 
     /** 按状态批量取出，用于扫描"该签到没签到""该结束没结束"的记录 */
     List<Reservation> findByStatusIn(Collection<ReservationStatus> statuses);
+
+    /** 扫码签到：用签到码定位预约 */
+    Optional<Reservation> findByCheckinCode(String checkinCode);
 }

@@ -51,6 +51,13 @@ public class Seat {
     @Column(length = 60)
     private String note;
 
+    /**
+     * 座位标签，逗号分隔：WINDOW（靠窗）、PLUG（带插座）、QUIET（安静区）。
+     * 用逗号串而不是关联表，课设规模够用，前端直接按标签筛选。
+     */
+    @Column(length = 40)
+    private String tags;
+
     public Seat() {
     }
 
@@ -115,5 +122,13 @@ public class Seat {
 
     public void setNote(String note) {
         this.note = note;
+    }
+
+    public String getTags() {
+        return tags;
+    }
+
+    public void setTags(String tags) {
+        this.tags = tags;
     }
 }

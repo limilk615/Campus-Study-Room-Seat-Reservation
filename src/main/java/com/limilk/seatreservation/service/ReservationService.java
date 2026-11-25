@@ -59,7 +59,10 @@ public class ReservationService {
     private static final int MAX_CREDIT = 100;
 
     private static final List<ReservationStatus> ACTIVE = List.of(ReservationStatus.BOOKED,
-            ReservationStatus.CHECKED_IN);
+            ReservationStatus.CHECKED_IN, ReservationStatus.AWAY);
+
+    /** 暂离保留时长（分钟） */
+    private static final int AWAY_MINUTES = 30;
 
     private static final DateTimeFormatter DT_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
@@ -154,6 +157,7 @@ public class ReservationService {
 
         Reservation reservation = new Reservation(user, seat, date,
                 TimeUtil.toTime(start), TimeUtil.toTime(end));
+        reservation.setCheckinCode(generateCheckinCode());
         reservationRepository.save(reservation);
         log.info("预约成功：user={} seat={} {} {}-{}", user.getStudentNo(), seat.getCode(),
                 date, request.startTime, request.endTime);
@@ -182,7 +186,8 @@ public class ReservationService {
         LocalDateTime startAt = LocalDateTime.of(reservation.getReserveDate(), reservation.getStartTime());
         boolean freeCancel = LocalDateTime.now().isBefore(startAt.minusMinutes(CANCEL_DEADLINE));
 
-        if (reservation.getStatus() == ReservationStatus.CHECKED_IN) {
+        if (reservation.getStatus() == ReservationStatus.CHECKED_IN
+                || reservation.getStatus() == ReservationStatus.AWAY) {
             reservation.setCancelReason("提前释放座位，不扣分");
         } else if (freeCancel) {
             reservation.setCancelReason("按时取消，未扣分");
@@ -226,9 +231,79 @@ public class ReservationService {
 
         reservation.setStatus(ReservationStatus.CHECKED_IN);
         reservation.setCheckinAt(now);
+        reservation.setAwayUntil(null);
         User user = reservation.getUser();
         user.setCredit(Math.min(MAX_CREDIT, user.getCredit() + CHECKIN_BONUS));
         return toVO(reservation);
+    }
+
+    /**
+     * 扫码签到：前端二维码里放的是签到码，扫码方（演示里由页面自己模拟）
+     * 拿签到码调这个接口，后续校验和手动签到完全一致。
+     */
+    @Transactional(noRollbackFor = BizException.class)
+    public ReservationVO checkinByCode(Long userId, String code) {
+        if (code == null || code.isBlank()) {
+            throw new BizException(400, "签到码不能为空");
+        }
+        Reservation reservation = reservationRepository.findByCheckinCode(code.trim().toUpperCase())
+                .orElseThrow(() -> new BizException(404, "签到码无效，请重新生成"));
+        if (!reservation.getUser().getId().equals(userId)) {
+            throw new BizException(403, "这个签到码不属于你的预约");
+        }
+        return checkin(userId, reservation.getId());
+    }
+
+    // ==================== 暂离与返回 ====================
+
+    /** 暂离：座位继续保留 AWAY_MINUTES 分钟，超时未归自动释放 */
+    @Transactional
+    public ReservationVO away(Long userId, Long reservationId) {
+        Reservation reservation = requireOwned(userId, reservationId);
+        if (reservation.getStatus() == ReservationStatus.AWAY) {
+            throw new BizException(400, "已经处于暂离状态，回来后再操作吧");
+        }
+        if (reservation.getStatus() != ReservationStatus.CHECKED_IN) {
+            throw new BizException(400, "只有使用中的预约才能暂离");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime endAt = LocalDateTime.of(reservation.getReserveDate(), reservation.getEndTime());
+        if (!now.isBefore(endAt)) {
+            throw new BizException(400, "本次预约已结束，无法暂离");
+        }
+        // 别把暂离时间拖到预约结束之后，取两者较早的一个
+        LocalDateTime awayUntil = now.plusMinutes(AWAY_MINUTES);
+        reservation.setStatus(ReservationStatus.AWAY);
+        reservation.setAwayUntil(awayUntil.isAfter(endAt) ? endAt : awayUntil);
+        return toVO(reservation);
+    }
+
+    /** 返回座位：暂离期间回到座位，恢复使用中 */
+    @Transactional
+    public ReservationVO backToSeat(Long userId, Long reservationId) {
+        Reservation reservation = requireOwned(userId, reservationId);
+        if (reservation.getStatus() != ReservationStatus.AWAY) {
+            throw new BizException(400, "当前不在暂离状态");
+        }
+        if (reservation.getAwayUntil() != null && LocalDateTime.now().isAfter(reservation.getAwayUntil())) {
+            throw new BizException(400, "暂离已超时，座位已被释放，请重新预约");
+        }
+        reservation.setStatus(ReservationStatus.CHECKED_IN);
+        reservation.setAwayUntil(null);
+        return toVO(reservation);
+    }
+
+    /** 取签到码（二维码内容）：只有待签到的预约才需要 */
+    @Transactional
+    public String getCheckinCode(Long userId, Long reservationId) {
+        Reservation reservation = requireOwned(userId, reservationId);
+        if (reservation.getStatus() != ReservationStatus.BOOKED) {
+            throw new BizException(400, "该预约当前状态不需要签到");
+        }
+        if (reservation.getCheckinCode() == null) {
+            reservation.setCheckinCode(generateCheckinCode());
+        }
+        return reservation.getCheckinCode();
     }
 
     // ==================== 超时清理 ====================
@@ -261,6 +336,13 @@ public class ReservationService {
             } else if (r.getStatus() == ReservationStatus.CHECKED_IN && now.isAfter(endAt)) {
                 r.setStatus(ReservationStatus.COMPLETED);
                 changed++;
+            } else if (r.getStatus() == ReservationStatus.AWAY) {
+                // 暂离超时未归，或者直接到了预约结束时间 → 释放座位
+                if (now.isAfter(endAt)
+                        || (r.getAwayUntil() != null && now.isAfter(r.getAwayUntil()))) {
+                    r.setStatus(ReservationStatus.COMPLETED);
+                    changed++;
+                }
             }
         }
         if (changed > 0) {
@@ -307,6 +389,12 @@ public class ReservationService {
         }
     }
 
+    /** 生成签到码：SR + 10 位随机串，全局唯一，二维码里放的就是它 */
+    private String generateCheckinCode() {
+        return "SR" + java.util.UUID.randomUUID().toString().replace("-", "")
+                .substring(0, 10).toUpperCase();
+    }
+
     private ReservationVO toVO(Reservation r) {
         ReservationVO vo = new ReservationVO();
         vo.id = r.getId();
@@ -321,6 +409,12 @@ public class ReservationService {
         vo.statusText = statusText(r.getStatus());
         vo.checkinAt = r.getCheckinAt() == null ? null : r.getCheckinAt().format(DT_FMT);
         vo.createdAt = r.getCreatedAt() == null ? null : r.getCreatedAt().format(DT_FMT);
+        vo.awayUntil = r.getAwayUntil() == null ? null : r.getAwayUntil().format(DT_FMT);
+        vo.awayLeftMinutes = null;
+        if (r.getStatus() == ReservationStatus.AWAY && r.getAwayUntil() != null
+                && r.getAwayUntil().isAfter(LocalDateTime.now())) {
+            vo.awayLeftMinutes = (int) java.time.Duration.between(LocalDateTime.now(), r.getAwayUntil()).toMinutes();
+        }
 
         LocalDateTime startAt = LocalDateTime.of(r.getReserveDate(), r.getStartTime());
         LocalDateTime now = LocalDateTime.now();
@@ -328,6 +422,9 @@ public class ReservationService {
                 && !now.isBefore(startAt.minusMinutes(CHECKIN_EARLY))
                 && !now.isAfter(startAt.plusMinutes(CHECKIN_GRACE));
         vo.canCancel = ACTIVE.contains(r.getStatus());
+        vo.canAway = r.getStatus() == ReservationStatus.CHECKED_IN
+                && now.isBefore(LocalDateTime.of(r.getReserveDate(), r.getEndTime()));
+        vo.canBack = r.getStatus() == ReservationStatus.AWAY;
         return vo;
     }
 
@@ -335,6 +432,7 @@ public class ReservationService {
         return switch (status) {
             case BOOKED -> "已预约";
             case CHECKED_IN -> "使用中";
+            case AWAY -> "暂离中";
             case COMPLETED -> "已完成";
             case CANCELLED -> "已取消";
             case NO_SHOW -> "违约";

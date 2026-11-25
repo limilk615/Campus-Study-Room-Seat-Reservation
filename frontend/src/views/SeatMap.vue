@@ -96,6 +96,33 @@ function onStartChange() {
   }
 }
 
+// ---------- 座位筛选 ----------
+// 三个标签可以多选，同时选中时按"全都满足"过滤，例如 靠窗+插座
+const TAG_LABELS = {
+  WINDOW: '靠窗',
+  PLUG: '带插座',
+  QUIET: '安静区'
+}
+const filters = ref([])
+
+function matchTags(seat) {
+  if (!filters.value.length) return true
+  const tags = seat.tags || []
+  return filters.value.every((t) => tags.includes(t))
+}
+
+const matchCount = computed(() => {
+  if (!map.value) return 0
+  return map.value.seats.filter((s) => matchTags(s)).length
+})
+
+function seatClass(seat) {
+  return {
+    dim: filters.value.length > 0 && !matchTags(seat),
+    hit: filters.value.length > 0 && matchTags(seat)
+  }
+}
+
 // ---------- 选座 ----------
 const statusText = {
   FREE: '空闲',
@@ -227,6 +254,19 @@ watch([date, start, end], () => {
         <span><i style="background:repeating-linear-gradient(45deg,#f7f7f9,#f7f7f9 4px,#eceef3 4px,#eceef3 8px);border:1px solid #e2e5ec"></i>维修中</span>
       </div>
 
+      <div class="filter-bar">
+        <span class="filter-label">座位筛选</span>
+        <el-checkbox-group v-model="filters" size="small">
+          <el-checkbox-button v-for="(label, key) in TAG_LABELS" :key="key" :label="key">
+            {{ label }}
+          </el-checkbox-button>
+        </el-checkbox-group>
+        <span class="filter-result" v-if="filters.length">
+          符合条件 {{ matchCount }} 座（灰掉的不可选）
+        </span>
+        <el-button v-if="filters.length" link size="small" @click="filters = []">清除</el-button>
+      </div>
+
       <div
         v-if="map"
         class="seat-grid"
@@ -238,12 +278,16 @@ watch([date, start, end], () => {
           class="seat"
           :class="[
             seat.status.toLowerCase(),
+            seatClass(seat),
             { selected: selected && selected.id === seat.id }
           ]"
           :title="`${seat.code} · ${statusText[seat.status] || seat.status}${seat.note ? ' · ' + seat.note : ''}`"
           @click="clickSeat(seat)"
         >
-          {{ seat.code }}
+          <span class="code">{{ seat.code }}</span>
+          <span class="tags" v-if="seat.tags && seat.tags.length">
+            <i v-for="t in seat.tags" :key="t" :class="'tag-' + t.toLowerCase()">{{ TAG_LABELS[t]?.slice(0, 2) }}</i>
+          </span>
         </div>
       </div>
 
@@ -317,6 +361,73 @@ watch([date, start, end], () => {
   font-size: 13px;
   color: #5b6478;
   flex-wrap: wrap;
+}
+
+/* ===== 座位筛选 ===== */
+.filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px dashed #e8eaf0;
+  flex-wrap: wrap;
+}
+
+.filter-label {
+  font-size: 13px;
+  color: #5b6478;
+}
+
+.filter-result {
+  font-size: 12px;
+  color: #2c6bed;
+}
+
+/* 命中筛选的座位描一圈，其余灰掉，一眼能扫出可选区域 */
+.seat.hit {
+  outline: 2px solid #2c6bed;
+  outline-offset: 1px;
+}
+
+.seat.dim {
+  opacity: 0.28;
+  filter: grayscale(1);
+  pointer-events: none;
+}
+
+.seat .code {
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+
+.seat .tags {
+  position: absolute;
+  left: 4px;
+  bottom: 2px;
+  display: flex;
+  gap: 2px;
+  font-size: 9px;
+  line-height: 1;
+  font-style: normal;
+}
+
+.seat .tags i {
+  font-style: normal;
+  padding: 1px 2px;
+  border-radius: 3px;
+  background: #eef4ff;
+  color: #2c6bed;
+}
+
+.seat .tags .tag-plug {
+  background: #fff3e6;
+  color: #d98520;
+}
+
+.seat .tags .tag-quiet {
+  background: #eaf6ef;
+  color: #2f9e5e;
 }
 
 .dialog-tip {

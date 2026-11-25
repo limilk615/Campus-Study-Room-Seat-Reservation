@@ -28,9 +28,9 @@ import java.util.Map;
 @Service
 public class SeatService {
 
-    /** 占用座位的两种有效状态 */
+    /** 占用座位的有效状态：已预约、使用中、暂离中（暂离期间座位不释放） */
     private static final List<ReservationStatus> ACTIVE = List.of(ReservationStatus.BOOKED,
-            ReservationStatus.CHECKED_IN);
+            ReservationStatus.CHECKED_IN, ReservationStatus.AWAY);
 
     /** 默认查询时长：1 小时 */
     private static final int DEFAULT_DURATION = 60;
@@ -126,6 +126,9 @@ public class SeatService {
             vo.row = seat.getRowNo();
             vo.col = seat.getColNo();
             vo.note = seat.getNote();
+            vo.tags = seat.getTags() == null || seat.getTags().isBlank()
+                    ? List.of()
+                    : List.of(seat.getTags().split(","));
 
             if (seat.getStatus() == SeatStatus.MAINTENANCE) {
                 vo.status = "MAINTENANCE";

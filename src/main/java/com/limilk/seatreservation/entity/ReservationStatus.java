@@ -11,6 +11,8 @@ public enum ReservationStatus {
     BOOKED,
     /** 已签到，座位使用中 */
     CHECKED_IN,
+    /** 暂离中：座位继续保留，超时未归自动释放 */
+    AWAY,
     /** 正常结束 */
     COMPLETED,
     /** 用户主动取消 */

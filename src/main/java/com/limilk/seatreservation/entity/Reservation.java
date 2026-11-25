@@ -69,6 +69,13 @@ public class Reservation {
     @Column(length = 60)
     private String cancelReason;
 
+    /** 暂离截止时间，状态为 AWAY 时有值 */
+    private LocalDateTime awayUntil;
+
+    /** 签到码：二维码内容的唯一标识，扫码签到用它定位这条预约 */
+    @Column(length = 24, unique = true)
+    private String checkinCode;
+
     public Reservation() {
     }
 
@@ -166,5 +173,21 @@ public class Reservation {
 
     public void setCancelReason(String cancelReason) {
         this.cancelReason = cancelReason;
+    }
+
+    public LocalDateTime getAwayUntil() {
+        return awayUntil;
+    }
+
+    public void setAwayUntil(LocalDateTime awayUntil) {
+        this.awayUntil = awayUntil;
+    }
+
+    public String getCheckinCode() {
+        return checkinCode;
+    }
+
+    public void setCheckinCode(String checkinCode) {
+        this.checkinCode = checkinCode;
     }
 }

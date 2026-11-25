@@ -55,4 +55,34 @@ public class ReservationController {
         Long userId = SessionUtil.currentUserId(session);
         return Result.ok(reservationService.checkin(userId, id));
     }
+
+    /** 取签到码，前端据此画二维码 */
+    @GetMapping("/{id}/checkin-code")
+    public Result<String> checkinCode(@PathVariable Long id, HttpSession session) {
+        Long userId = SessionUtil.currentUserId(session);
+        return Result.ok(reservationService.getCheckinCode(userId, id));
+    }
+
+    /** 扫码签到：扫码动作由前端模拟，把二维码里的签到码发过来 */
+    @PostMapping("/checkin-by-code")
+    public Result<ReservationVO> checkinByCode(@RequestBody java.util.Map<String, String> body,
+                                               HttpSession session) {
+        Long userId = SessionUtil.currentUserId(session);
+        return Result.ok(reservationService.checkinByCode(userId, body.get("code")));
+    }
+
+    /** 暂离：座位保留 30 分钟 */
+    @PostMapping("/{id}/away")
+    public Result<ReservationVO> away(@PathVariable Long id, HttpSession session) {
+        Long userId = SessionUtil.currentUserId(session);
+        return Result.ok(reservationService.away(userId, id));
+    }
+
+    /** 返回座位 */
+    @PostMapping("/{id}/back")
+    public Result<ReservationVO> back(@PathVariable Long id, HttpSession session) {
+        Long userId = SessionUtil.currentUserId(session);
+        reservationService.expireOverdue();
+        return Result.ok(reservationService.backToSeat(userId, id));
+    }
 }

@@ -51,7 +51,13 @@ export const reservationApi = {
   create: (data) => request.post('/reservations', data),
   mine: () => request.get('/reservations/mine'),
   cancel: (id) => request.post(`/reservations/${id}/cancel`),
-  checkin: (id) => request.post(`/reservations/${id}/checkin`)
+  checkin: (id) => request.post(`/reservations/${id}/checkin`),
+  // 签到码（二维码内容），扫码后回到 checkinByCode
+  checkinCode: (id) => request.get(`/reservations/${id}/checkin-code`),
+  checkinByCode: (code) => request.post('/reservations/checkin-by-code', { code }),
+  // 暂离 / 返回座位
+  away: (id) => request.post(`/reservations/${id}/away`),
+  back: (id) => request.post(`/reservations/${id}/back`)
 }
 
 export default request
