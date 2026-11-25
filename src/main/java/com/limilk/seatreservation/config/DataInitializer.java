@@ -35,15 +35,18 @@ public class DataInitializer implements CommandLineRunner {
     private final RoomRepository roomRepository;
     private final SeatRepository seatRepository;
     private final ReservationRepository reservationRepository;
+    private final com.limilk.seatreservation.repository.CreditLogRepository creditLogRepository;
 
     public DataInitializer(UserRepository userRepository,
                            RoomRepository roomRepository,
                            SeatRepository seatRepository,
-                           ReservationRepository reservationRepository) {
+                           ReservationRepository reservationRepository,
+                           com.limilk.seatreservation.repository.CreditLogRepository creditLogRepository) {
         this.userRepository = userRepository;
         this.roomRepository = roomRepository;
         this.seatRepository = seatRepository;
         this.reservationRepository = reservationRepository;
+        this.creditLogRepository = creditLogRepository;
     }
 
     @Override
@@ -52,6 +55,7 @@ public class DataInitializer implements CommandLineRunner {
         if (userRepository.count() > 0) {
             log.info("检测到已有数据，跳过初始化");
             backfillTags();
+            backfillCreditLogs();
             return;
         }
         log.info("开始初始化演示数据...");
@@ -136,8 +140,46 @@ public class DataInitializer implements CommandLineRunner {
         return String.join(",", tags);
     }
 
-    /** 老库里座位还没有标签时补一次，避免重启后筛选功能失效 */
-    private void backfillTags() {
+    /**
+     * 补录历史信用分流水：库里在上线前就已经是"违约/迟到取消"的记录，
+     * 如果不补，学生的违约记录页会是空的，跟信用分对不上。
+     */
+    private void backfillCreditLogs() {
+        int inserted = 0;
+        for (Reservation r : reservationRepository.findAll()) {
+            String type = null;
+            int delta = 0;
+            String reason = null;
+            if (r.getStatus() == ReservationStatus.NO_SHOW) {
+                type = "NO_SHOW";
+                delta = -10;
+                reason = "历史违约：超过签到时限未签到";
+            } else if (r.getStatus() == ReservationStatus.CANCELLED
+                    && r.getCancelReason() != null && r.getCancelReason().contains("扣")) {
+                type = "LATE_CANCEL";
+                delta = -5;
+                reason = "历史记录：临近开始取消";
+            }
+            if (type == null || creditLogRepository.existsByReservationIdAndType(r.getId(), type)) {
+                continue;
+            }
+            User user = r.getUser();
+            int after = user.getCredit();
+            com.limilk.seatreservation.entity.CreditLog creditLog =
+                    new com.limilk.seatreservation.entity.CreditLog(
+                            user, delta, after - delta, after, type, reason);
+            creditLog.setReservationId(r.getId());
+            creditLog.setSeatCode(r.getSeat().getCode());
+            creditLog.setReserveDate(r.getReserveDate());
+            creditLogRepository.save(creditLog);
+            inserted++;
+        }
+        if (inserted > 0) {
+            log.info("补录历史信用分流水：{} 条", inserted);
+        }
+    }
+
+    /** 老库里座位还没有标签时补一次，避免重启后筛选功能失效 */    private void backfillTags() {
         List<Seat> all = seatRepository.findAll();
         int fixed = 0;
         for (Seat seat : all) {

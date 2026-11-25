@@ -13,6 +13,11 @@ public class ReservationVO {
     public String start;
     public String end;
 
+    /** 预约人信息，管理端列表要看 */
+    public String studentNo;
+    public String studentName;
+    public Integer credit;
+
     /** BOOKED / CHECKED_IN / AWAY / COMPLETED / CANCELLED / NO_SHOW */
     public String status;
 

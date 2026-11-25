@@ -13,4 +13,6 @@ public interface SeatRepository extends JpaRepository<Seat, Long> {
     long countByRoomId(Long roomId);
 
     long countByRoomIdAndStatus(Long roomId, SeatStatus status);
+
+    long countByStatus(SeatStatus status);
 }

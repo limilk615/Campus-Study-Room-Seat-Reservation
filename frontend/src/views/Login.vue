@@ -19,7 +19,8 @@ async function submit() {
     const user = await authApi.login({ studentNo: form.studentNo, password: form.password })
     setUser(user)
     ElMessage.success(`欢迎回来，${user.name}`)
-    router.push('/rooms')
+    // 管理员直接进管理后台，学生进选座页
+    router.push(user.role === 'ADMIN' ? '/admin' : '/rooms')
   } catch (e) {
     // 失败提示已由请求拦截器统一弹出
   } finally {
@@ -54,7 +55,8 @@ async function submit() {
       </el-form>
 
       <div class="tips">
-        演示账号：2023001 / 2023002 / 2023003，密码 123456
+        演示账号：2023001 / 2023002 / 2023003，密码 123456<br />
+        管理员：admin / admin123
       </div>
     </el-card>
   </div>

@@ -58,4 +58,13 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
 
     /** 扫码签到：用签到码定位预约 */
     Optional<Reservation> findByCheckinCode(String checkinCode);
+
+    /** 管理端全量列表，按日期倒序、当天按开始时间正序 */
+    List<Reservation> findAllByOrderByReserveDateDescStartTimeAsc();
+
+    long countByReserveDate(LocalDate date);
+
+    long countByReserveDateAndStatus(LocalDate date, ReservationStatus status);
+
+    long countByStatusIn(Collection<ReservationStatus> statuses);
 }

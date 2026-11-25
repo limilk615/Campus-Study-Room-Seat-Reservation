@@ -16,6 +16,8 @@ public class SeatVO {
      */
     public String status;
 
+    public String roomName;
+
     public String note;
 
     /** 标签：WINDOW 靠窗 / PLUG 带插座 / QUIET 安静区 */

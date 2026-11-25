@@ -51,12 +51,10 @@ public class ReservationService {
     private static final int LATE_CANCEL_PENALTY = 5;
     /** 按时签到加分 */
     private static final int CHECKIN_BONUS = 1;
-    /** 信用分低于该值禁止预约 */
-    private static final int CREDIT_THRESHOLD = 60;
+    /** 信用分低于该值禁止预约（统一定义在 CreditService，避免两处规则不一致） */
+    private static final int CREDIT_THRESHOLD = CreditService.CREDIT_THRESHOLD;
     /** 触发阈值后禁止预约的天数 */
-    private static final int BAN_DAYS = 7;
-    /** 信用分上限 */
-    private static final int MAX_CREDIT = 100;
+    private static final int BAN_DAYS = CreditService.BAN_DAYS;
 
     private static final List<ReservationStatus> ACTIVE = List.of(ReservationStatus.BOOKED,
             ReservationStatus.CHECKED_IN, ReservationStatus.AWAY);
@@ -69,13 +67,16 @@ public class ReservationService {
     private final UserRepository userRepository;
     private final SeatRepository seatRepository;
     private final ReservationRepository reservationRepository;
+    private final CreditService creditService;
 
     public ReservationService(UserRepository userRepository,
                               SeatRepository seatRepository,
-                              ReservationRepository reservationRepository) {
+                              ReservationRepository reservationRepository,
+                              CreditService creditService) {
         this.userRepository = userRepository;
         this.seatRepository = seatRepository;
         this.reservationRepository = reservationRepository;
+        this.creditService = creditService;
     }
 
     // ==================== 建单 ====================
@@ -194,7 +195,9 @@ public class ReservationService {
         } else {
             reservation.setCancelReason("距离开始不足 " + CANCEL_DEADLINE + " 分钟取消，扣 "
                     + LATE_CANCEL_PENALTY + " 分");
-            applyPenalty(reservation.getUser(), LATE_CANCEL_PENALTY);
+            creditService.apply(reservation.getUser(), -LATE_CANCEL_PENALTY,
+                    CreditService.TYPE_LATE_CANCEL,
+                    "距离开始不足 " + CANCEL_DEADLINE + " 分钟取消", reservation);
         }
 
         reservation.setStatus(ReservationStatus.CANCELLED);
@@ -224,7 +227,9 @@ public class ReservationService {
         if (now.isAfter(startAt.plusMinutes(CHECKIN_GRACE))) {
             // 超时：标记违约，座位自动释放
             reservation.setStatus(ReservationStatus.NO_SHOW);
-            applyPenalty(reservation.getUser(), NO_SHOW_PENALTY);
+            creditService.apply(reservation.getUser(), -NO_SHOW_PENALTY,
+                    CreditService.TYPE_NO_SHOW,
+                    "超过签到时限（开始后 " + CHECKIN_GRACE + " 分钟）未签到", reservation);
             throw new BizException(1003, "已超过签到时间（开始后 " + CHECKIN_GRACE + " 分钟内需签到），座位已释放并扣 "
                     + NO_SHOW_PENALTY + " 分");
         }
@@ -232,8 +237,8 @@ public class ReservationService {
         reservation.setStatus(ReservationStatus.CHECKED_IN);
         reservation.setCheckinAt(now);
         reservation.setAwayUntil(null);
-        User user = reservation.getUser();
-        user.setCredit(Math.min(MAX_CREDIT, user.getCredit() + CHECKIN_BONUS));
+        creditService.apply(reservation.getUser(), CHECKIN_BONUS,
+                CreditService.TYPE_CHECKIN_BONUS, "按时签到", reservation);
         return toVO(reservation);
     }
 
@@ -326,11 +331,13 @@ public class ReservationService {
                 if (now.isAfter(endAt)) {
                     // 整段时间都没来，按未签到处理
                     r.setStatus(ReservationStatus.NO_SHOW);
-                    applyPenalty(r.getUser(), NO_SHOW_PENALTY);
+                    creditService.apply(r.getUser(), -NO_SHOW_PENALTY, CreditService.TYPE_NO_SHOW,
+                            "预约时段结束仍未签到", r);
                     changed++;
                 } else if (now.isAfter(startAt.plusMinutes(CHECKIN_GRACE))) {
                     r.setStatus(ReservationStatus.NO_SHOW);
-                    applyPenalty(r.getUser(), NO_SHOW_PENALTY);
+                    creditService.apply(r.getUser(), -NO_SHOW_PENALTY, CreditService.TYPE_NO_SHOW,
+                            "超过签到时限（开始后 " + CHECKIN_GRACE + " 分钟）未签到", r);
                     changed++;
                 }
             } else if (r.getStatus() == ReservationStatus.CHECKED_IN && now.isAfter(endAt)) {
@@ -349,6 +356,43 @@ public class ReservationService {
             log.info("超时清理：处理 {} 条预约", changed);
         }
         return changed;
+    }
+
+    // ==================== 管理端 ====================
+
+    /**
+     * 全量预约列表。
+     * 数据量在课设规模内，直接在内存里过滤，省掉一堆动态 SQL，逻辑也更直观。
+     */
+    @Transactional(readOnly = true)
+    public List<ReservationVO> listForAdmin(String date, String status, String keyword) {
+        String kw = keyword == null ? "" : keyword.trim().toLowerCase();
+        return reservationRepository.findAllByOrderByReserveDateDescStartTimeAsc().stream()
+                .filter(r -> date == null || date.isBlank()
+                        || r.getReserveDate().format(TimeUtil.DATE_FMT).equals(date))
+                .filter(r -> status == null || status.isBlank() || r.getStatus().name().equals(status))
+                .filter(r -> kw.isEmpty()
+                        || r.getSeat().getCode().toLowerCase().contains(kw)
+                        || r.getUser().getStudentNo().toLowerCase().contains(kw)
+                        || r.getUser().getName().toLowerCase().contains(kw))
+                .map(this::toVO)
+                .toList();
+    }
+
+    /** 管理员强制取消：不扣学生信用分，原因写进记录，方便事后解释 */
+    @Transactional
+    public ReservationVO adminCancel(Long reservationId, String reason) {
+        Reservation reservation = reservationRepository.findById(reservationId)
+                .orElseThrow(() -> new BizException(404, "预约记录不存在"));
+        if (!ACTIVE.contains(reservation.getStatus())) {
+            throw new BizException(400, "该预约已结束或被取消，无需再处理");
+        }
+        reservation.setStatus(ReservationStatus.CANCELLED);
+        reservation.setCancelledAt(LocalDateTime.now());
+        reservation.setCancelReason(reason == null || reason.isBlank()
+                ? "管理员强制取消" : "管理员强制取消：" + reason.trim());
+        log.info("管理员强制取消预约：id={} seat={}", reservationId, reservation.getSeat().getCode());
+        return toVO(reservation);
     }
 
     // ==================== 内部方法 ====================
@@ -380,15 +424,6 @@ public class ReservationService {
         }
     }
 
-    /** 扣信用分；低于阈值自动封禁 */
-    private void applyPenalty(User user, int points) {
-        int credit = Math.max(0, user.getCredit() - points);
-        user.setCredit(credit);
-        if (credit < CREDIT_THRESHOLD && user.getBannedUntil() == null) {
-            user.setBannedUntil(LocalDateTime.now().plusDays(BAN_DAYS));
-        }
-    }
-
     /** 生成签到码：SR + 10 位随机串，全局唯一，二维码里放的就是它 */
     private String generateCheckinCode() {
         return "SR" + java.util.UUID.randomUUID().toString().replace("-", "")
@@ -405,6 +440,9 @@ public class ReservationService {
         vo.date = r.getReserveDate().format(TimeUtil.DATE_FMT);
         vo.start = TimeUtil.format(r.getStartTime());
         vo.end = TimeUtil.format(r.getEndTime());
+        vo.studentNo = r.getUser().getStudentNo();
+        vo.studentName = r.getUser().getName();
+        vo.credit = r.getUser().getCredit();
         vo.status = r.getStatus().name();
         vo.statusText = statusText(r.getStatus());
         vo.checkinAt = r.getCheckinAt() == null ? null : r.getCheckinAt().format(DT_FMT);

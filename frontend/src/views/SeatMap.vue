@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { roomApi, reservationApi } from '../api'
+import { roomApi, reservationApi, repairApi } from '../api'
 
 const route = useRoute()
 const router = useRouter()
@@ -168,6 +168,35 @@ async function confirmBook() {
   }
 }
 
+// ---------- 报修 ----------
+const repairVisible = ref(false)
+const repairSeatId = ref(null)
+const repairText = ref('')
+const repairing = ref(false)
+
+function openRepair() {
+  repairSeatId.value = null
+  repairText.value = ''
+  repairVisible.value = true
+}
+
+async function submitRepair() {
+  if (!repairSeatId.value) {
+    ElMessage.warning('请选择要报修的座位')
+    return
+  }
+  repairing.value = true
+  try {
+    await repairApi.create({ seatId: repairSeatId.value, content: repairText.value })
+    repairVisible.value = false
+    ElMessage.success('报修已提交，管理员受理后该座位会转为维修中')
+  } catch (e) {
+    // 统一提示
+  } finally {
+    repairing.value = false
+  }
+}
+
 // ---------- 初始化 ----------
 onMounted(async () => {
   try {
@@ -222,7 +251,10 @@ watch([date, start, end], () => {
             {{ room.building }} {{ room.floor }} 楼 · {{ room.openTime }}-{{ room.closeTime }}
           </div>
         </div>
-        <el-tag type="success" effect="dark" round>空闲 {{ map?.freeCount ?? '-' }} 座</el-tag>
+        <div class="head-right">
+          <el-button size="small" @click="openRepair">报告故障</el-button>
+          <el-tag type="success" effect="dark" round>空闲 {{ map?.freeCount ?? '-' }} 座</el-tag>
+        </div>
       </div>
 
       <div class="toolbar">
@@ -307,6 +339,35 @@ watch([date, start, end], () => {
         <el-button type="primary" :loading="submitting" @click="confirmBook">确认预约</el-button>
       </template>
     </el-dialog>
+    <el-dialog v-model="repairVisible" title="报告座位故障" width="420px">
+      <el-form label-width="72px">
+        <el-form-item label="座位">
+          <el-select v-model="repairSeatId" filterable placeholder="选择出问题的座位" style="width: 100%">
+            <el-option
+              v-for="s in map?.seats || []"
+              :key="s.id"
+              :label="`${s.code}（${statusText[s.status]}）`"
+              :value="s.id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="问题描述">
+          <el-input
+            v-model="repairText"
+            type="textarea"
+            :rows="3"
+            maxlength="200"
+            show-word-limit
+            placeholder="例如：桌面插座没电、椅背断裂、台灯不亮"
+          />
+        </el-form-item>
+      </el-form>
+      <div class="dialog-tip">提交后管理员受理，座位会暂时转为维修中，修好后自动恢复可约</div>
+      <template #footer>
+        <el-button @click="repairVisible = false">取消</el-button>
+        <el-button type="primary" :loading="repairing" @click="submitRepair">提交报修</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -324,6 +385,12 @@ watch([date, start, end], () => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+}
+
+.head-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .room-name {

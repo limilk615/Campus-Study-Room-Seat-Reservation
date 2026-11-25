@@ -13,4 +13,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
     boolean existsByStudentNo(String studentNo);
 
     List<User> findByCreditLessThanOrderByCreditAsc(Integer credit);
+
+    long countByRole(String role);
+
+    List<User> findAllByOrderByStudentNoAsc();
 }

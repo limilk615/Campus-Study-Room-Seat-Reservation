@@ -60,4 +60,29 @@ export const reservationApi = {
   back: (id) => request.post(`/reservations/${id}/back`)
 }
 
+export const creditApi = {
+  mine: () => request.get('/credit/mine')
+}
+
+export const repairApi = {
+  create: (data) => request.post('/repairs', data),
+  mine: () => request.get('/repairs/mine')
+}
+
+export const adminApi = {
+  overview: () => request.get('/admin/overview'),
+  reservations: (params) => request.get('/admin/reservations', { params }),
+  cancelReservation: (id, reason) => request.post(`/admin/reservations/${id}/cancel`, { reason }),
+  users: () => request.get('/admin/users'),
+  adjustCredit: (id, change, reason) => request.post(`/admin/users/${id}/credit`, { change, reason }),
+  creditLogs: (id) => request.get(`/admin/users/${id}/credit-logs`),
+  seats: (roomId) => request.get('/admin/seats', { params: roomId ? { roomId } : {} }),
+  setSeatStatus: (id, status, note) => request.post(`/admin/seats/${id}/status`, { status, note }),
+  setSeatTags: (id, tags) => request.post(`/admin/seats/${id}/tags`, { tags }),
+  rooms: () => request.get('/admin/rooms'),
+  setRoomEnabled: (id, enabled) => request.post(`/admin/rooms/${id}/enabled`, { enabled }),
+  repairs: () => request.get('/admin/repairs'),
+  handleRepair: (id, status, note) => request.post(`/admin/repairs/${id}/handle`, { status, note })
+}
+
 export default request

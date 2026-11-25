@@ -16,6 +16,8 @@ public class RoomVO {
     public Integer colCount;
     public Integer seatCount;
     public String description;
+    /** 是否开放预约，管理端需要 */
+    public Boolean enabled;
 
     public static RoomVO from(Room room, int seatCount) {
         RoomVO vo = new RoomVO();
@@ -30,6 +32,7 @@ public class RoomVO {
         vo.colCount = room.getColCount();
         vo.seatCount = seatCount;
         vo.description = room.getDescription();
+        vo.enabled = room.getEnabled();
         return vo;
     }
 }

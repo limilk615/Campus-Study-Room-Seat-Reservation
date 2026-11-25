@@ -8,7 +8,10 @@ const route = useRoute()
 const router = useRouter()
 
 const showNav = computed(() => route.path !== '/login')
-const activeMenu = computed(() => (route.path.startsWith('/rooms') ? '/rooms' : '/mine'))
+const isAdmin = computed(() => userStore.user?.role === 'ADMIN')
+
+// 座位图属于"选座"这一栏，其余页面直接用路径高亮
+const activeMenu = computed(() => (route.path.startsWith('/rooms') ? '/rooms' : route.path))
 
 async function logout() {
   try {
@@ -34,9 +37,13 @@ async function logout() {
       >
         <el-menu-item index="/rooms">选座</el-menu-item>
         <el-menu-item index="/mine">我的预约</el-menu-item>
+        <el-menu-item index="/credit">信用记录</el-menu-item>
+        <el-menu-item index="/repairs">我的报修</el-menu-item>
+        <el-menu-item v-if="isAdmin" index="/admin">管理后台</el-menu-item>
       </el-menu>
       <div class="user-box">
-        <el-tag type="success" effect="plain" round>信用分 {{ userStore.user?.credit }}</el-tag>
+        <el-tag v-if="!isAdmin" type="success" effect="plain" round>信用分 {{ userStore.user?.credit }}</el-tag>
+        <el-tag v-else type="warning" effect="plain" round>管理员</el-tag>
         <span class="name">{{ userStore.user?.name }}</span>
         <el-button link type="primary" @click="logout">退出</el-button>
       </div>
