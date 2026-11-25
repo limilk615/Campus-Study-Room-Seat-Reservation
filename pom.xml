@@ -21,6 +21,8 @@
     <properties>
         <java.version>17</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <!-- 本机 MySQL 是 9.1，驱动必须同步到 9.x，否则握手被服务端 reset -->
+        <mysql.version>9.1.0</mysql.version>
     </properties>
 
     <dependencies>
