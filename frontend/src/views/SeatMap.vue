@@ -1,0 +1,327 @@
+<script setup>
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { roomApi, reservationApi } from '../api'
+
+const route = useRoute()
+const router = useRouter()
+const roomId = route.params.id
+
+const room = ref(null)
+const map = ref(null)
+const loading = ref(false)
+const ready = ref(false)
+
+const date = ref('')
+const start = ref('')
+const end = ref('')
+
+const selected = ref(null)
+const dialog = ref(false)
+const submitting = ref(false)
+
+// ---------- 时间工具 ----------
+function pad(n) {
+  return String(n).padStart(2, '0')
+}
+
+function todayStr() {
+  const d = new Date()
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+function toMin(t) {
+  if (!t) return 0
+  const [h, m] = t.split(':').map(Number)
+  return h * 60 + m
+}
+
+function toHM(min) {
+  return `${pad(Math.floor(min / 60))}:${pad(min % 60)}`
+}
+
+// ---------- 可选时间 ----------
+const slots = computed(() => {
+  if (!room.value) return []
+  const out = []
+  const open = toMin(room.value.openTime)
+  const close = toMin(room.value.closeTime)
+  const step = room.value.slotMinutes
+  for (let m = open; m <= close; m += step) {
+    out.push(toHM(m))
+  }
+  return out
+})
+
+const startOptions = computed(() => slots.value.slice(0, -1))
+
+const endOptions = computed(() =>
+  slots.value.filter((t) => toMin(t) > toMin(start.value))
+)
+
+const priceText = computed(() =>
+  start.value && end.value ? `${end.value}（共 ${(toMin(end.value) - toMin(start.value)) / 60} 小时）` : ''
+)
+
+// ---------- 数据加载 ----------
+async function load() {
+  if (!date.value || !start.value || !end.value) return
+  loading.value = true
+  try {
+    map.value = await roomApi.seats(roomId, {
+      date: date.value,
+      start: start.value,
+      end: end.value
+    })
+  } catch (e) {
+    // 提示统一弹出
+  } finally {
+    loading.value = false
+  }
+}
+
+function disabledDate(time) {
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const max = new Date(today)
+  max.setDate(max.getDate() + 3)
+  return time < today || time > max
+}
+
+function onStartChange() {
+  if (!end.value || toMin(end.value) <= toMin(start.value)) {
+    const close = toMin(room.value.closeTime)
+    end.value = toHM(Math.min(close, toMin(start.value) + 60))
+  }
+}
+
+// ---------- 选座 ----------
+const statusText = {
+  FREE: '空闲',
+  OCCUPIED: '已被预约',
+  MINE: '我的预约',
+  MAINTENANCE: '维修中'
+}
+
+function clickSeat(seat) {
+  if (seat.status === 'OCCUPIED') {
+    ElMessage.warning(`${seat.code} 在该时段已被他人预约`)
+    return
+  }
+  if (seat.status === 'MAINTENANCE') {
+    ElMessage.warning(`${seat.code} 正在维修，暂不可预约`)
+    return
+  }
+  if (seat.status === 'MINE') {
+    ElMessage.info(`${seat.code} 是你自己预约的座位`)
+    return
+  }
+  selected.value = seat
+  dialog.value = true
+}
+
+async function confirmBook() {
+  submitting.value = true
+  try {
+    await reservationApi.create({
+      seatId: selected.value.id,
+      date: date.value,
+      startTime: start.value,
+      endTime: end.value
+    })
+    ElMessage.success(`预约成功：${selected.value.code}`)
+    dialog.value = false
+    selected.value = null
+    await load()
+  } catch (e) {
+    // 冲突、超时长等提示已统一弹出
+  } finally {
+    submitting.value = false
+  }
+}
+
+// ---------- 初始化 ----------
+onMounted(async () => {
+  try {
+    const rooms = await roomApi.list()
+    room.value = rooms.find((r) => String(r.id) === String(roomId))
+  } catch (e) {
+    return
+  }
+  if (!room.value) {
+    ElMessage.error('阅览室不存在')
+    router.push('/rooms')
+    return
+  }
+
+  const open = toMin(room.value.openTime)
+  const close = toMin(room.value.closeTime)
+  const step = room.value.slotMinutes
+
+  // 默认：今天下一个可约的整点时段；今天约不上就跳明天
+  let d = new Date()
+  let nowMin = d.getHours() * 60 + d.getMinutes()
+  let s = Math.max(open, Math.ceil((nowMin + 5) / step) * step)
+  if (s + step > close) {
+    d = new Date(Date.now() + 24 * 60 * 60 * 1000)
+    s = open
+  }
+  date.value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+  start.value = toHM(s)
+  end.value = toHM(Math.min(close, s + 60))
+
+  ready.value = true
+  await load()
+})
+
+watch([date, start, end], () => {
+  if (ready.value) {
+    selected.value = null
+    load()
+  }
+})
+</script>
+
+<template>
+  <div v-if="room">
+    <el-page-header content="座位图" @back="router.push('/rooms')" class="back" />
+
+    <el-card shadow="never" class="panel">
+      <div class="panel-head">
+        <div>
+          <div class="room-name">{{ room.name }}</div>
+          <div class="room-sub">
+            {{ room.building }} {{ room.floor }} 楼 · {{ room.openTime }}-{{ room.closeTime }}
+          </div>
+        </div>
+        <el-tag type="success" effect="dark" round>空闲 {{ map?.freeCount ?? '-' }} 座</el-tag>
+      </div>
+
+      <div class="toolbar">
+        <el-date-picker
+          v-model="date"
+          type="date"
+          value-format="YYYY-MM-DD"
+          placeholder="选择日期"
+          :disabled-date="disabledDate"
+          :clearable="false"
+          style="width: 160px"
+        />
+        <el-select v-model="start" placeholder="开始" style="width: 120px" @change="onStartChange">
+          <el-option v-for="t in startOptions" :key="t" :label="t" :value="t" />
+        </el-select>
+        <span class="dash">至</span>
+        <el-select v-model="end" placeholder="结束" style="width: 140px">
+          <el-option v-for="t in endOptions" :key="t" :label="t" :value="t" />
+        </el-select>
+        <span class="duration" v-if="priceText">{{ priceText }}</span>
+      </div>
+    </el-card>
+
+    <el-card shadow="never" class="panel" v-loading="loading">
+      <div class="legend">
+        <span><i style="background:#fff;border:1px solid #c8d4ea"></i>空闲</span>
+        <span><i style="background:#eceef3;border:1px solid #dfe2ea"></i>已被预约</span>
+        <span><i style="background:#e8f0ff;border:1px solid #2c6bed"></i>我的预约</span>
+        <span><i style="background:repeating-linear-gradient(45deg,#f7f7f9,#f7f7f9 4px,#eceef3 4px,#eceef3 8px);border:1px solid #e2e5ec"></i>维修中</span>
+      </div>
+
+      <div
+        v-if="map"
+        class="seat-grid"
+        :style="{ gridTemplateColumns: `repeat(${map.colCount}, minmax(0, 1fr))` }"
+      >
+        <div
+          v-for="seat in map.seats"
+          :key="seat.id"
+          class="seat"
+          :class="[
+            seat.status.toLowerCase(),
+            { selected: selected && selected.id === seat.id }
+          ]"
+          :title="`${seat.code} · ${statusText[seat.status] || seat.status}${seat.note ? ' · ' + seat.note : ''}`"
+          @click="clickSeat(seat)"
+        >
+          {{ seat.code }}
+        </div>
+      </div>
+
+      <el-empty v-else description="暂无座位数据" />
+    </el-card>
+
+    <el-dialog v-model="dialog" title="确认预约" width="420px">
+      <el-descriptions :column="1" border v-if="selected">
+        <el-descriptions-item label="阅览室">{{ room.name }}</el-descriptions-item>
+        <el-descriptions-item label="座位">{{ selected.code }}</el-descriptions-item>
+        <el-descriptions-item label="日期">{{ date }}</el-descriptions-item>
+        <el-descriptions-item label="时段">{{ start }} - {{ end }}</el-descriptions-item>
+      </el-descriptions>
+      <div class="dialog-tip">开始后 15 分钟内需签到，逾期将记违约并扣 10 分</div>
+      <template #footer>
+        <el-button @click="dialog = false">再想想</el-button>
+        <el-button type="primary" :loading="submitting" @click="confirmBook">确认预约</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<style scoped>
+.back {
+  margin-bottom: 16px;
+}
+
+.panel {
+  border-radius: 14px;
+  margin-bottom: 16px;
+}
+
+.panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.room-name {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.room-sub {
+  color: #8a91a3;
+  font-size: 13px;
+  margin-top: 4px;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 18px;
+  flex-wrap: wrap;
+}
+
+.dash {
+  color: #8a91a3;
+}
+
+.duration {
+  font-size: 13px;
+  color: #5b6478;
+}
+
+.legend {
+  display: flex;
+  gap: 18px;
+  align-items: center;
+  font-size: 13px;
+  color: #5b6478;
+  flex-wrap: wrap;
+}
+
+.dialog-tip {
+  margin-top: 12px;
+  font-size: 12px;
+  color: #e6a23c;
+}
+</style>
