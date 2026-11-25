@@ -1,0 +1,116 @@
+package com.limilk.seatreservation.config;
+
+import com.limilk.seatreservation.entity.Reservation;
+import com.limilk.seatreservation.entity.ReservationStatus;
+import com.limilk.seatreservation.entity.Room;
+import com.limilk.seatreservation.entity.Seat;
+import com.limilk.seatreservation.entity.SeatStatus;
+import com.limilk.seatreservation.entity.User;
+import com.limilk.seatreservation.repository.ReservationRepository;
+import com.limilk.seatreservation.repository.RoomRepository;
+import com.limilk.seatreservation.repository.SeatRepository;
+import com.limilk.seatreservation.repository.UserRepository;
+import com.limilk.seatreservation.util.PasswordUtil;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.CommandLineRunner;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 首次启动时灌入演示数据：账号、阅览室、座位、几条今天的预约。
+ * 库里已经有用户数据就跳过，重复重启不会重复插入。
+ */
+@Component
+public class DataInitializer implements CommandLineRunner {
+
+    private static final Logger log = LoggerFactory.getLogger(DataInitializer.class);
+
+    private final UserRepository userRepository;
+    private final RoomRepository roomRepository;
+    private final SeatRepository seatRepository;
+    private final ReservationRepository reservationRepository;
+
+    public DataInitializer(UserRepository userRepository,
+                           RoomRepository roomRepository,
+                           SeatRepository seatRepository,
+                           ReservationRepository reservationRepository) {
+        this.userRepository = userRepository;
+        this.roomRepository = roomRepository;
+        this.seatRepository = seatRepository;
+        this.reservationRepository = reservationRepository;
+    }
+
+    @Override
+    @Transactional
+    public void run(String... args) {
+        if (userRepository.count() > 0) {
+            log.info("检测到已有数据，跳过初始化");
+            return;
+        }
+        log.info("开始初始化演示数据...");
+
+        // ---------- 账号 ----------
+        User admin = new User("admin", "管理员", PasswordUtil.hash("admin123"), "ADMIN");
+        User zhang = new User("2023001", "张三", PasswordUtil.hash("123456"), "STUDENT");
+        User li = new User("2023002", "李四", PasswordUtil.hash("123456"), "STUDENT");
+        User wang = new User("2023003", "王五", PasswordUtil.hash("123456"), "STUDENT");
+        List<User> users = userRepository.saveAll(List.of(admin, zhang, li, wang));
+
+        // ---------- 阅览室 ----------
+        Room roomA = new Room("一楼自习室 A", "图书馆", 1, "08:00", "22:00");
+        roomA.setRowCount(6);
+        roomA.setColCount(5);
+        roomA.setDescription("开放式自习区，共 30 座，全部带插座");
+
+        Room roomB = new Room("二楼阅览室 B", "图书馆", 2, "09:00", "21:00");
+        roomB.setRowCount(4);
+        roomB.setColCount(6);
+        roomB.setDescription("安静阅览区，共 24 座，禁止饮食");
+
+        List<Room> rooms = roomRepository.saveAll(List.of(roomA, roomB));
+
+        // ---------- 座位 ----------
+        List<Seat> seatsA = createSeats(roomA, "A", roomA.getRowCount(), roomA.getColCount());
+        List<Seat> seatsB = createSeats(roomB, "B", roomB.getRowCount(), roomB.getColCount());
+
+        // 一个座位设为维修中，用来演示"不可预约"状态
+        Seat broken = seatsB.get(11); // B-12
+        broken.setStatus(SeatStatus.MAINTENANCE);
+        broken.setNote("桌面破损，维修中");
+        seatRepository.save(broken);
+
+        // ---------- 今天的预约（让座位图一打开就有占用状态） ----------
+        LocalDate today = LocalDate.now();
+        reservationRepository.saveAll(List.of(
+                new Reservation(zhang, seatsA.get(2), today, LocalTime.of(9, 0), LocalTime.of(11, 0)),
+                new Reservation(li, seatsA.get(6), today, LocalTime.of(14, 0), LocalTime.of(16, 0))
+        ));
+
+        Reservation checkedIn = new Reservation(wang, seatsB.get(1), today,
+                LocalTime.of(14, 0), LocalTime.of(16, 0));
+        checkedIn.setStatus(ReservationStatus.CHECKED_IN);
+        checkedIn.setCheckinAt(java.time.LocalDateTime.now());
+        reservationRepository.save(checkedIn);
+
+        log.info("初始化完成：用户 {} 个，阅览室 {} 个，座位 {} 个，预约 3 条",
+                users.size(), rooms.size(), seatsA.size() + seatsB.size());
+    }
+
+    private List<Seat> createSeats(Room room, String prefix, int rows, int cols) {
+        List<Seat> seats = new ArrayList<>(rows * cols);
+        int no = 1;
+        for (int r = 1; r <= rows; r++) {
+            for (int c = 1; c <= cols; c++) {
+                seats.add(new Seat(room, String.format("%s-%02d", prefix, no), r, c));
+                no++;
+            }
+        }
+        return seatRepository.saveAll(seats);
+    }
+}

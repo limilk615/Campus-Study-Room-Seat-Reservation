@@ -1,0 +1,54 @@
+package com.limilk.seatreservation.repository;
+
+import com.limilk.seatreservation.entity.Reservation;
+import com.limilk.seatreservation.entity.ReservationStatus;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.Collection;
+import java.util.List;
+
+public interface ReservationRepository extends JpaRepository<Reservation, Long> {
+
+    /** 我的预约：按创建时间倒序 */
+    List<Reservation> findByUserIdOrderByCreatedAtDesc(Long userId);
+
+    /** 某阅览室某天的有效预约（用于渲染座位图） */
+    @Query("select r from Reservation r "
+            + "where r.seat.room.id = :roomId and r.reserveDate = :date "
+            + "and r.status in :statuses")
+    List<Reservation> findActiveByRoomAndDate(@Param("roomId") Long roomId,
+                                              @Param("date") LocalDate date,
+                                              @Param("statuses") Collection<ReservationStatus> statuses);
+
+    /**
+     * 座位冲突检测：同一座位、同一天，时间段有重叠即视为冲突。
+     * 重叠条件：existingStart < newEnd && existingEnd > newStart
+     */
+    @Query("select count(r) from Reservation r "
+            + "where r.seat.id = :seatId and r.reserveDate = :date "
+            + "and r.status in :statuses "
+            + "and r.startTime < :endTime and r.endTime > :startTime")
+    long countSeatConflict(@Param("seatId") Long seatId,
+                           @Param("date") LocalDate date,
+                           @Param("startTime") LocalTime startTime,
+                           @Param("endTime") LocalTime endTime,
+                           @Param("statuses") Collection<ReservationStatus> statuses);
+
+    /** 同一个用户在同一时段是否已经有别的座位（不允许一人同时占两座） */
+    @Query("select count(r) from Reservation r "
+            + "where r.user.id = :userId and r.reserveDate = :date "
+            + "and r.status in :statuses "
+            + "and r.startTime < :endTime and r.endTime > :startTime")
+    long countUserConflict(@Param("userId") Long userId,
+                           @Param("date") LocalDate date,
+                           @Param("startTime") LocalTime startTime,
+                           @Param("endTime") LocalTime endTime,
+                           @Param("statuses") Collection<ReservationStatus> statuses);
+
+    /** 某人某天的预约次数（用于每日上限校验，已取消的不算） */
+    long countByUserIdAndReserveDateAndStatusNot(Long userId, LocalDate date, ReservationStatus status);
+}
