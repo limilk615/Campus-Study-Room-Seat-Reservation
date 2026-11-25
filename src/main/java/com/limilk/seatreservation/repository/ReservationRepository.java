@@ -51,4 +51,7 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
 
     /** 某人某天的预约次数（用于每日上限校验，已取消的不算） */
     long countByUserIdAndReserveDateAndStatusNot(Long userId, LocalDate date, ReservationStatus status);
+
+    /** 按状态批量取出，用于扫描"该签到没签到""该结束没结束"的记录 */
+    List<Reservation> findByStatusIn(Collection<ReservationStatus> statuses);
 }

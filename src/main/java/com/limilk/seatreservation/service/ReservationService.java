@@ -1,0 +1,343 @@
+package com.limilk.seatreservation.service;
+
+import com.limilk.seatreservation.common.BizException;
+import com.limilk.seatreservation.dto.CreateReservationRequest;
+import com.limilk.seatreservation.dto.ReservationVO;
+import com.limilk.seatreservation.entity.Reservation;
+import com.limilk.seatreservation.entity.ReservationStatus;
+import com.limilk.seatreservation.entity.Room;
+import com.limilk.seatreservation.entity.Seat;
+import com.limilk.seatreservation.entity.SeatStatus;
+import com.limilk.seatreservation.entity.User;
+import com.limilk.seatreservation.repository.ReservationRepository;
+import com.limilk.seatreservation.repository.SeatRepository;
+import com.limilk.seatreservation.repository.UserRepository;
+import com.limilk.seatreservation.util.TimeUtil;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+
+/**
+ * 预约核心业务：建单、取消、签到、超时清理。
+ * 规则常量集中放在类顶部，便于汇报时逐条讲；正式项目应抽到配置表里。
+ */
+@Service
+public class ReservationService {
+
+    private static final Logger log = LoggerFactory.getLogger(ReservationService.class);
+
+    /** 单次最长预约时长（小时） */
+    private static final int MAX_HOURS = 4;
+    /** 每人每天最多预约次数 */
+    private static final int MAX_DAILY = 3;
+    /** 最多可提前预约天数 */
+    private static final int ADVANCE_DAYS = 3;
+    /** 开始后多少分钟内必须签到 */
+    private static final int CHECKIN_GRACE = 15;
+    /** 开始前多少分钟可以签到 */
+    private static final int CHECKIN_EARLY = 15;
+    /** 开始前多少分钟取消不扣分 */
+    private static final int CANCEL_DEADLINE = 30;
+    /** 未签到扣分 */
+    private static final int NO_SHOW_PENALTY = 10;
+    /** 临近开始才取消扣分 */
+    private static final int LATE_CANCEL_PENALTY = 5;
+    /** 按时签到加分 */
+    private static final int CHECKIN_BONUS = 1;
+    /** 信用分低于该值禁止预约 */
+    private static final int CREDIT_THRESHOLD = 60;
+    /** 触发阈值后禁止预约的天数 */
+    private static final int BAN_DAYS = 7;
+    /** 信用分上限 */
+    private static final int MAX_CREDIT = 100;
+
+    private static final List<ReservationStatus> ACTIVE = List.of(ReservationStatus.BOOKED,
+            ReservationStatus.CHECKED_IN);
+
+    private static final DateTimeFormatter DT_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+
+    private final UserRepository userRepository;
+    private final SeatRepository seatRepository;
+    private final ReservationRepository reservationRepository;
+
+    public ReservationService(UserRepository userRepository,
+                              SeatRepository seatRepository,
+                              ReservationRepository reservationRepository) {
+        this.userRepository = userRepository;
+        this.seatRepository = seatRepository;
+        this.reservationRepository = reservationRepository;
+    }
+
+    // ==================== 建单 ====================
+
+    @Transactional
+    public ReservationVO create(Long userId, CreateReservationRequest request) {
+        User user = requireUser(userId);
+        checkUserAllowed(user);
+
+        if (request == null || request.seatId == null) {
+            throw new BizException(400, "请先选择座位");
+        }
+        Seat seat = seatRepository.findById(request.seatId)
+                .orElseThrow(() -> new BizException(404, "座位不存在"));
+        if (seat.getStatus() == SeatStatus.MAINTENANCE) {
+            throw new BizException(400, "该座位维修中，暂不可预约");
+        }
+        Room room = seat.getRoom();
+        if (Boolean.FALSE.equals(room.getEnabled())) {
+            throw new BizException(400, "该阅览室暂未开放");
+        }
+
+        // ---- 日期与时段 ----
+        if (request.date == null || request.date.isBlank()
+                || request.startTime == null || request.startTime.isBlank()
+                || request.endTime == null || request.endTime.isBlank()) {
+            throw new BizException(400, "请选择预约日期和时段");
+        }
+        LocalDate date = TimeUtil.parseDate(request.date);
+        LocalDate today = LocalDate.now();
+        if (date.isBefore(today)) {
+            throw new BizException(400, "不能预约过去的日期");
+        }
+        if (date.isAfter(today.plusDays(ADVANCE_DAYS))) {
+            throw new BizException(400, "最多只能提前 " + ADVANCE_DAYS + " 天预约");
+        }
+
+        int start = TimeUtil.toMinutes(TimeUtil.parseTime(request.startTime));
+        int end = TimeUtil.toMinutes(TimeUtil.parseTime(request.endTime));
+        int open = TimeUtil.toMinutes(TimeUtil.parseTime(room.getOpenTime()));
+        int close = TimeUtil.toMinutes(TimeUtil.parseTime(room.getCloseTime()));
+        int slot = room.getSlotMinutes();
+
+        if (start >= end) {
+            throw new BizException(400, "结束时间必须晚于开始时间");
+        }
+        if (start < open || end > close) {
+            throw new BizException(400, "预约时段需在开放时间 " + room.getOpenTime() + " - " + room.getCloseTime() + " 内");
+        }
+        if (!TimeUtil.aligned(start, slot) || !TimeUtil.aligned(end, slot)) {
+            throw new BizException(400, "时间需按 " + slot + " 分钟粒度选择");
+        }
+        if (end - start > MAX_HOURS * 60) {
+            throw new BizException(400, "单次最长只能预约 " + MAX_HOURS + " 小时");
+        }
+        if (date.equals(today)) {
+            int nowMin = TimeUtil.toMinutes(LocalTime.now());
+            if (start <= nowMin) {
+                throw new BizException(400, "该时段已经开始，请选择更晚的时间");
+            }
+        }
+
+        // ---- 次数上限 ----
+        long todayCount = reservationRepository.countByUserIdAndReserveDateAndStatusNot(
+                userId, date, ReservationStatus.CANCELLED);
+        if (todayCount >= MAX_DAILY) {
+            throw new BizException(400, "每天最多预约 " + MAX_DAILY + " 次，今天已达上限");
+        }
+
+        // ---- 冲突校验 ----
+        if (reservationRepository.countSeatConflict(seat.getId(), date,
+                TimeUtil.toTime(start), TimeUtil.toTime(end), ACTIVE) > 0) {
+            throw new BizException(1001, "该座位在该时段已被预约，换一个座位或时段吧");
+        }
+        if (reservationRepository.countUserConflict(userId, date,
+                TimeUtil.toTime(start), TimeUtil.toTime(end), ACTIVE) > 0) {
+            throw new BizException(1002, "你在该时段已有其他座位的预约");
+        }
+
+        Reservation reservation = new Reservation(user, seat, date,
+                TimeUtil.toTime(start), TimeUtil.toTime(end));
+        reservationRepository.save(reservation);
+        log.info("预约成功：user={} seat={} {} {}-{}", user.getStudentNo(), seat.getCode(),
+                date, request.startTime, request.endTime);
+        return toVO(reservation);
+    }
+
+    // ==================== 我的预约 ====================
+
+    @Transactional(readOnly = true)
+    public List<ReservationVO> mine(Long userId) {
+        requireUser(userId);
+        return reservationRepository.findByUserIdOrderByCreatedAtDesc(userId).stream()
+                .map(this::toVO)
+                .toList();
+    }
+
+    // ==================== 取消 ====================
+
+    @Transactional
+    public ReservationVO cancel(Long userId, Long reservationId) {
+        Reservation reservation = requireOwned(userId, reservationId);
+        if (!ACTIVE.contains(reservation.getStatus())) {
+            throw new BizException(400, "该预约当前状态无法取消");
+        }
+
+        LocalDateTime startAt = LocalDateTime.of(reservation.getReserveDate(), reservation.getStartTime());
+        boolean freeCancel = LocalDateTime.now().isBefore(startAt.minusMinutes(CANCEL_DEADLINE));
+
+        if (reservation.getStatus() == ReservationStatus.CHECKED_IN) {
+            reservation.setCancelReason("提前释放座位，不扣分");
+        } else if (freeCancel) {
+            reservation.setCancelReason("按时取消，未扣分");
+        } else {
+            reservation.setCancelReason("距离开始不足 " + CANCEL_DEADLINE + " 分钟取消，扣 "
+                    + LATE_CANCEL_PENALTY + " 分");
+            applyPenalty(reservation.getUser(), LATE_CANCEL_PENALTY);
+        }
+
+        reservation.setStatus(ReservationStatus.CANCELLED);
+        reservation.setCancelledAt(LocalDateTime.now());
+        return toVO(reservation);
+    }
+
+    // ==================== 签到 ====================
+
+    /**
+     * 签到。注意该方法的 noRollbackFor：超时未签到时要把"违约"落库，
+     * 所以抛业务异常不能让事务回滚。
+     */
+    @Transactional(noRollbackFor = BizException.class)
+    public ReservationVO checkin(Long userId, Long reservationId) {
+        Reservation reservation = requireOwned(userId, reservationId);
+        if (reservation.getStatus() != ReservationStatus.BOOKED) {
+            throw new BizException(400, "该预约当前状态无法签到");
+        }
+
+        LocalDateTime startAt = LocalDateTime.of(reservation.getReserveDate(), reservation.getStartTime());
+        LocalDateTime now = LocalDateTime.now();
+
+        if (now.isBefore(startAt.minusMinutes(CHECKIN_EARLY))) {
+            throw new BizException(400, "还未到签到时间，开始前 " + CHECKIN_EARLY + " 分钟才能签到");
+        }
+        if (now.isAfter(startAt.plusMinutes(CHECKIN_GRACE))) {
+            // 超时：标记违约，座位自动释放
+            reservation.setStatus(ReservationStatus.NO_SHOW);
+            applyPenalty(reservation.getUser(), NO_SHOW_PENALTY);
+            throw new BizException(1003, "已超过签到时间（开始后 " + CHECKIN_GRACE + " 分钟内需签到），座位已释放并扣 "
+                    + NO_SHOW_PENALTY + " 分");
+        }
+
+        reservation.setStatus(ReservationStatus.CHECKED_IN);
+        reservation.setCheckinAt(now);
+        User user = reservation.getUser();
+        user.setCredit(Math.min(MAX_CREDIT, user.getCredit() + CHECKIN_BONUS));
+        return toVO(reservation);
+    }
+
+    // ==================== 超时清理 ====================
+
+    /**
+     * 扫描所有未结束的预约：
+     * - 已预约但超过签到时限 → 违约，扣分，座位释放
+     * - 已签到但已过结束时间 → 完成
+     * 由控制器在每次业务请求前调用，避免引入定时任务（课设规模够用）。
+     */
+    @Transactional
+    public int expireOverdue() {
+        LocalDateTime now = LocalDateTime.now();
+        int changed = 0;
+        for (Reservation r : reservationRepository.findByStatusIn(ACTIVE)) {
+            LocalDateTime startAt = LocalDateTime.of(r.getReserveDate(), r.getStartTime());
+            LocalDateTime endAt = LocalDateTime.of(r.getReserveDate(), r.getEndTime());
+
+            if (r.getStatus() == ReservationStatus.BOOKED) {
+                if (now.isAfter(endAt)) {
+                    // 整段时间都没来，按未签到处理
+                    r.setStatus(ReservationStatus.NO_SHOW);
+                    applyPenalty(r.getUser(), NO_SHOW_PENALTY);
+                    changed++;
+                } else if (now.isAfter(startAt.plusMinutes(CHECKIN_GRACE))) {
+                    r.setStatus(ReservationStatus.NO_SHOW);
+                    applyPenalty(r.getUser(), NO_SHOW_PENALTY);
+                    changed++;
+                }
+            } else if (r.getStatus() == ReservationStatus.CHECKED_IN && now.isAfter(endAt)) {
+                r.setStatus(ReservationStatus.COMPLETED);
+                changed++;
+            }
+        }
+        if (changed > 0) {
+            log.info("超时清理：处理 {} 条预约", changed);
+        }
+        return changed;
+    }
+
+    // ==================== 内部方法 ====================
+
+    private User requireUser(Long userId) {
+        if (userId == null) {
+            throw new BizException(401, "请先登录");
+        }
+        return userRepository.findById(userId)
+                .orElseThrow(() -> new BizException(401, "用户不存在，请重新登录"));
+    }
+
+    private Reservation requireOwned(Long userId, Long reservationId) {
+        requireUser(userId);
+        Reservation reservation = reservationRepository.findById(reservationId)
+                .orElseThrow(() -> new BizException(404, "预约记录不存在"));
+        if (!reservation.getUser().getId().equals(userId)) {
+            throw new BizException(403, "只能操作自己的预约");
+        }
+        return reservation;
+    }
+
+    private void checkUserAllowed(User user) {
+        if (user.getBannedUntil() != null && user.getBannedUntil().isAfter(LocalDateTime.now())) {
+            throw new BizException(403, "账号被限制预约至 " + user.getBannedUntil().format(DT_FMT));
+        }
+        if (user.getCredit() < CREDIT_THRESHOLD) {
+            throw new BizException(403, "信用分低于 " + CREDIT_THRESHOLD + " 分，暂不能预约");
+        }
+    }
+
+    /** 扣信用分；低于阈值自动封禁 */
+    private void applyPenalty(User user, int points) {
+        int credit = Math.max(0, user.getCredit() - points);
+        user.setCredit(credit);
+        if (credit < CREDIT_THRESHOLD && user.getBannedUntil() == null) {
+            user.setBannedUntil(LocalDateTime.now().plusDays(BAN_DAYS));
+        }
+    }
+
+    private ReservationVO toVO(Reservation r) {
+        ReservationVO vo = new ReservationVO();
+        vo.id = r.getId();
+        vo.seatId = r.getSeat().getId();
+        vo.seatCode = r.getSeat().getCode();
+        vo.roomId = r.getSeat().getRoom().getId();
+        vo.roomName = r.getSeat().getRoom().getName();
+        vo.date = r.getReserveDate().format(TimeUtil.DATE_FMT);
+        vo.start = TimeUtil.format(r.getStartTime());
+        vo.end = TimeUtil.format(r.getEndTime());
+        vo.status = r.getStatus().name();
+        vo.statusText = statusText(r.getStatus());
+        vo.checkinAt = r.getCheckinAt() == null ? null : r.getCheckinAt().format(DT_FMT);
+        vo.createdAt = r.getCreatedAt() == null ? null : r.getCreatedAt().format(DT_FMT);
+
+        LocalDateTime startAt = LocalDateTime.of(r.getReserveDate(), r.getStartTime());
+        LocalDateTime now = LocalDateTime.now();
+        vo.canCheckin = r.getStatus() == ReservationStatus.BOOKED
+                && !now.isBefore(startAt.minusMinutes(CHECKIN_EARLY))
+                && !now.isAfter(startAt.plusMinutes(CHECKIN_GRACE));
+        vo.canCancel = ACTIVE.contains(r.getStatus());
+        return vo;
+    }
+
+    private String statusText(ReservationStatus status) {
+        return switch (status) {
+            case BOOKED -> "已预约";
+            case CHECKED_IN -> "使用中";
+            case COMPLETED -> "已完成";
+            case CANCELLED -> "已取消";
+            case NO_SHOW -> "违约";
+        };
+    }
+}
