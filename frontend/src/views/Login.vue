@@ -1,26 +1,65 @@
 <script setup>
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { authApi } from '../api'
-import { setUser } from '../store/user'
+import { setUser, clearUser } from '../store/user'
 
 const router = useRouter()
 const loading = ref(false)
+
+/** STUDENT 学生 / ADMIN 管理员，同一个页面切换身份 */
+const role = ref('STUDENT')
+
 const form = reactive({ studentNo: '2023001', password: '123456' })
+
+const isAdmin = computed(() => role.value === 'ADMIN')
+
+const DEMO = {
+  STUDENT: { studentNo: '2023001', password: '123456' },
+  ADMIN: { studentNo: 'admin', password: 'admin123' }
+}
+
+const tips = computed(() =>
+  isAdmin.value
+    ? '演示管理员：admin / admin123，登录后进入管理后台'
+    : '演示学生：2023001 / 2023002 / 2023003，密码 123456'
+)
+
+function switchRole(next) {
+  if (role.value === next) return
+  role.value = next
+  // 切身份时把账号也换成对应的演示账号，省得手动改
+  form.studentNo = DEMO[next].studentNo
+  form.password = DEMO[next].password
+}
 
 async function submit() {
   if (!form.studentNo || !form.password) {
-    ElMessage.warning('请输入学号和密码')
+    ElMessage.warning('请输入账号和密码')
     return
   }
   loading.value = true
   try {
     const user = await authApi.login({ studentNo: form.studentNo, password: form.password })
+    // 身份和登录入口要对得上，否则会出现"学生混进后台"或"管理员看不到后台"
+    const wantAdmin = isAdmin.value
+    const isAdminAccount = user.role === 'ADMIN'
+    if (wantAdmin && !isAdminAccount) {
+      await authApi.logout().catch(() => {})
+      clearUser()
+      ElMessage.error('该账号不是管理员，请切换到「学生登录」')
+      return
+    }
+    if (!wantAdmin && isAdminAccount) {
+      await authApi.logout().catch(() => {})
+      clearUser()
+      ElMessage.error('这是管理员账号，请切换到「管理员登录」')
+      return
+    }
     setUser(user)
     ElMessage.success(`欢迎回来，${user.name}`)
-    // 管理员直接进管理后台，学生进选座页
-    router.push(user.role === 'ADMIN' ? '/admin' : '/rooms')
+    router.push(isAdminAccount ? '/admin' : '/rooms')
   } catch (e) {
     // 失败提示已由请求拦截器统一弹出
   } finally {
@@ -35,9 +74,29 @@ async function submit() {
       <div class="title">图书馆座位预约</div>
       <div class="subtitle">校园自习有位可约，不用再提前去占座</div>
 
+      <!-- 身份切换：学生 / 管理员 -->
+      <div class="role-switch">
+        <button
+          type="button"
+          class="role-btn"
+          :class="{ active: role === 'STUDENT' }"
+          @click="switchRole('STUDENT')"
+        >
+          学生登录
+        </button>
+        <button
+          type="button"
+          class="role-btn"
+          :class="{ active: role === 'ADMIN' }"
+          @click="switchRole('ADMIN')"
+        >
+          管理员登录
+        </button>
+      </div>
+
       <el-form label-position="top" @submit.prevent>
-        <el-form-item label="学号 / 账号">
-          <el-input v-model="form.studentNo" placeholder="请输入学号" size="large" clearable />
+        <el-form-item :label="isAdmin ? '管理员账号' : '学号 / 账号'">
+          <el-input v-model="form.studentNo" placeholder="请输入账号" size="large" clearable />
         </el-form-item>
         <el-form-item label="密码">
           <el-input
@@ -50,19 +109,14 @@ async function submit() {
           />
         </el-form-item>
         <el-button type="primary" size="large" class="login-btn" :loading="loading" @click="submit">
-          登录
+          {{ isAdmin ? '进入管理后台' : '登录' }}
         </el-button>
       </el-form>
 
-      <div class="tips">
-        演示账号：2023001 / 2023002 / 2023003，密码 123456<br />
-        管理员：admin / admin123
-      </div>
+      <div class="tips">{{ tips }}</div>
 
-      <div class="admin-entry">
-        <el-button link type="primary" @click="router.push('/admin/login')">
-          管理员登录 →
-        </el-button>
+      <div class="role-hint" v-if="isAdmin">
+        管理后台包含：预约管理 / 座位维护 / 用户信用 / 报修工单
       </div>
     </el-card>
   </div>
@@ -77,7 +131,7 @@ async function submit() {
 }
 
 .login-card {
-  width: 380px;
+  width: 400px;
   padding: 12px 8px;
   border-radius: 16px;
 }
@@ -93,7 +147,36 @@ async function submit() {
   text-align: center;
   color: #8a91a3;
   font-size: 13px;
-  margin: 8px 0 24px;
+  margin: 8px 0 20px;
+}
+
+/* 两段式切换条 */
+.role-switch {
+  display: flex;
+  background: #f2f4f9;
+  border-radius: 10px;
+  padding: 4px;
+  margin-bottom: 20px;
+}
+
+.role-btn {
+  flex: 1;
+  border: none;
+  background: transparent;
+  padding: 9px 0;
+  font-size: 14px;
+  color: #5b6478;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.18s;
+  font-family: inherit;
+}
+
+.role-btn.active {
+  background: #fff;
+  color: #2c6bed;
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgba(44, 107, 237, 0.16);
 }
 
 .login-btn {
@@ -108,8 +191,13 @@ async function submit() {
   text-align: center;
 }
 
-.admin-entry {
+.role-hint {
+  margin-top: 10px;
+  font-size: 12px;
+  color: #2c6bed;
   text-align: center;
-  margin-top: 6px;
+  background: #eef4ff;
+  border-radius: 8px;
+  padding: 8px;
 }
 </style>
