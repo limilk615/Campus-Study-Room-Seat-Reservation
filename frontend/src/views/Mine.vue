@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import QRCode from 'qrcode'
 import { reservationApi } from '../api'
@@ -126,6 +126,29 @@ async function cancel(item) {
 }
 
 onMounted(load)
+
+// 倒计时：每 30 秒刷新一次，页面上能直接看到"还有多久开始 / 还剩多久"
+const nowTs = ref(Date.now())
+const tick = setInterval(() => {
+  nowTs.value = Date.now()
+}, 30000)
+onBeforeUnmount(() => clearInterval(tick))
+
+function remainText(item) {
+  if (!item.date || !item.start || !item.end) return ''
+  const startTs = new Date(`${item.date}T${item.start}:00`).getTime()
+  const endTs = new Date(`${item.date}T${item.end}:00`).getTime()
+  const now = nowTs.value
+  const mins = (ms) => Math.max(0, Math.round(Math.abs(ms) / 60000))
+
+  if (item.status === 'BOOKED') {
+    return startTs > now ? `距开始 ${mins(startTs - now)} 分钟` : `已开始 ${mins(startTs - now)} 分钟`
+  }
+  if (item.status === 'CHECKED_IN') {
+    return endTs > now ? `还剩 ${mins(endTs - now)} 分钟` : '已到结束时间'
+  }
+  return ''
+}
 </script>
 
 <template>
@@ -152,6 +175,7 @@ onMounted(load)
             <el-tag :type="tagType[item.status]" size="small" effect="light">{{ item.statusText }}</el-tag>
           </div>
           <div class="line2">{{ item.date }} · {{ item.start }} - {{ item.end }}</div>
+          <div class="line3 countdown" v-if="remainText(item)">{{ remainText(item) }}</div>
           <div class="line3" v-if="item.checkinAt">签到时间 {{ item.checkinAt }}</div>
           <div class="line3 away" v-if="item.status === 'AWAY'">
             暂离中，剩余 {{ item.awayLeftMinutes ?? 0 }} 分钟（截止 {{ item.awayUntil }}）
@@ -281,6 +305,10 @@ onMounted(load)
 
 .line3.away {
   color: #d98520;
+}
+
+.line3.countdown {
+  color: #2c6bed;
 }
 
 .actions {

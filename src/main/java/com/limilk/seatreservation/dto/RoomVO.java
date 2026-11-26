@@ -19,6 +19,10 @@ public class RoomVO {
     /** 是否开放预约，管理端需要 */
     public Boolean enabled;
 
+    /** STUDY 自习室 / READING 阅览室 / SEMINAR 研讨室 */
+    public String type;
+    public String typeText;
+
     public static RoomVO from(Room room, int seatCount) {
         RoomVO vo = new RoomVO();
         vo.id = room.getId();
@@ -33,6 +37,12 @@ public class RoomVO {
         vo.seatCount = seatCount;
         vo.description = room.getDescription();
         vo.enabled = room.getEnabled();
+        vo.type = room.getType() == null ? "STUDY" : room.getType();
+        vo.typeText = switch (vo.type) {
+            case "READING" -> "阅览室";
+            case "SEMINAR" -> "研讨室";
+            default -> "自习室";
+        };
         return vo;
     }
 }

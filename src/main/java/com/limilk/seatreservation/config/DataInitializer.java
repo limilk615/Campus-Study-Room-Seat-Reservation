@@ -25,13 +25,39 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 首次启动时灌入演示数据：账号、阅览室、座位、几条今天的预约。
- * 库里已经有用户数据就跳过，重复重启不会重复插入。
+ * 初始化 / 补全演示数据：
+ * - 首次启动灌入账号、6 层楼的房间与座位、几条今天的预约
+ * - 之后每次启动只做"增量补齐"：缺房间建房间，缺标签补标签，缺流水补流水
+ * 这样无论数据库是新建的还是老的，重启一次就能对齐到最新结构。
  */
 @Component
 public class DataInitializer implements CommandLineRunner {
 
     private static final Logger log = LoggerFactory.getLogger(DataInitializer.class);
+
+    /** 图书馆房间规格：名称、类型、楼层、开闭馆、行数、列数、座位前缀、描述 */
+    private record RoomSpec(String name, String type, int floor, String open, String close,
+                            int rows, int cols, String prefix, String description) {
+    }
+
+    private static final List<RoomSpec> SPECS = List.of(
+            new RoomSpec("一楼自习室 A", "STUDY", 1, "08:00", "22:00", 6, 5, "A",
+                    "开放式自习区，共 30 座，全部带插座"),
+            new RoomSpec("二楼阅览室 B", "READING", 2, "09:00", "21:00", 4, 6, "B",
+                    "安静阅览区，共 24 座，禁止饮食"),
+            new RoomSpec("三楼自习室 C", "STUDY", 3, "08:00", "22:00", 4, 6, "C",
+                    "自习区，共 24 座，桌面宽敞"),
+            new RoomSpec("四楼阅览室 D", "READING", 4, "09:00", "21:00", 4, 5, "D",
+                    "阅览区，共 20 座，报刊可自取"),
+            new RoomSpec("五楼自习室 E", "STUDY", 5, "08:00", "22:00", 3, 6, "E",
+                    "高楼层安静自习，共 18 座"),
+            new RoomSpec("五楼研讨室 F", "SEMINAR", 5, "08:00", "22:00", 2, 4, "F",
+                    "小组讨论用，共 8 座，适合 4-8 人围坐"),
+            new RoomSpec("六楼研讨室 G", "SEMINAR", 6, "09:00", "21:00", 2, 4, "G",
+                    "研讨室，共 8 座，可用于课题讨论"),
+            new RoomSpec("六楼研讨室 H", "SEMINAR", 6, "09:00", "21:00", 2, 3, "H",
+                    "小研讨室，共 6 座，适合 3-6 人")
+    );
 
     private final UserRepository userRepository;
     private final RoomRepository roomRepository;
@@ -55,11 +81,13 @@ public class DataInitializer implements CommandLineRunner {
     @Transactional
     public void run(String... args) {
         if (userRepository.count() > 0) {
-            log.info("检测到已有数据，跳过初始化");
+            log.info("检测到已有数据，执行增量补齐");
+            ensureRooms();
             backfillTags();
             backfillCreditLogs();
             return;
         }
+
         log.info("开始初始化演示数据...");
 
         // ---------- 账号 ----------
@@ -69,44 +97,78 @@ public class DataInitializer implements CommandLineRunner {
         User wang = new User("2023003", "王五", PasswordUtil.hash("123456"), "STUDENT");
         List<User> users = userRepository.saveAll(List.of(admin, zhang, li, wang));
 
-        // ---------- 阅览室 ----------
-        Room roomA = new Room("一楼自习室 A", "图书馆", 1, "08:00", "22:00");
-        roomA.setRowCount(6);
-        roomA.setColCount(5);
-        roomA.setDescription("开放式自习区，共 30 座，全部带插座");
-
-        Room roomB = new Room("二楼阅览室 B", "图书馆", 2, "09:00", "21:00");
-        roomB.setRowCount(4);
-        roomB.setColCount(6);
-        roomB.setDescription("安静阅览区，共 24 座，禁止饮食");
-
-        List<Room> rooms = roomRepository.saveAll(List.of(roomA, roomB));
-
-        // ---------- 座位 ----------
-        List<Seat> seatsA = createSeats(roomA, "A", roomA.getRowCount(), roomA.getColCount());
-        List<Seat> seatsB = createSeats(roomB, "B", roomB.getRowCount(), roomB.getColCount());
-
-        // 一个座位设为维修中，用来演示"不可预约"状态
-        Seat broken = seatsB.get(11); // B-12
-        broken.setStatus(SeatStatus.MAINTENANCE);
-        broken.setNote("桌面破损，维修中");
-        seatRepository.save(broken);
+        // ---------- 房间与座位（6 层楼，5/6 层有研讨室） ----------
+        ensureRooms();
 
         // ---------- 今天的预约（让座位图一打开就有占用状态） ----------
-        LocalDate today = LocalDate.now();
-        reservationRepository.saveAll(List.of(
-                new Reservation(zhang, seatsA.get(2), today, LocalTime.of(9, 0), LocalTime.of(11, 0)),
-                new Reservation(li, seatsA.get(6), today, LocalTime.of(14, 0), LocalTime.of(16, 0))
-        ));
+        Room roomA = findRoom("一楼自习室 A");
+        Room roomB = findRoom("二楼阅览室 B");
+        if (roomA != null && roomB != null) {
+            List<Seat> seatsA = seatRepository.findByRoomIdOrderByRowNoAscColNoAsc(roomA.getId());
+            List<Seat> seatsB = seatRepository.findByRoomIdOrderByRowNoAscColNoAsc(roomB.getId());
 
-        Reservation checkedIn = new Reservation(wang, seatsB.get(1), today,
-                LocalTime.of(14, 0), LocalTime.of(16, 0));
-        checkedIn.setStatus(ReservationStatus.CHECKED_IN);
-        checkedIn.setCheckinAt(java.time.LocalDateTime.now());
-        reservationRepository.save(checkedIn);
+            // 一个座位设为维修中，用来演示"不可预约"状态
+            Seat broken = seatsB.get(11); // B-12
+            broken.setStatus(SeatStatus.MAINTENANCE);
+            broken.setNote("桌面破损，维修中");
+            seatRepository.save(broken);
 
-        log.info("初始化完成：用户 {} 个，阅览室 {} 个，座位 {} 个，预约 3 条",
-                users.size(), rooms.size(), seatsA.size() + seatsB.size());
+            LocalDate today = LocalDate.now();
+            reservationRepository.saveAll(List.of(
+                    new Reservation(zhang, seatsA.get(2), today, LocalTime.of(9, 0), LocalTime.of(11, 0)),
+                    new Reservation(li, seatsA.get(6), today, LocalTime.of(14, 0), LocalTime.of(16, 0))
+            ));
+
+            Reservation checkedIn = new Reservation(wang, seatsB.get(1), today,
+                    LocalTime.of(14, 0), LocalTime.of(16, 0));
+            checkedIn.setStatus(ReservationStatus.CHECKED_IN);
+            checkedIn.setCheckinAt(java.time.LocalDateTime.now());
+            reservationRepository.save(checkedIn);
+        }
+
+        long seatCount = seatRepository.count();
+        log.info("初始化完成：用户 {} 个，房间 {} 个，座位 {} 个", users.size(), roomRepository.count(), seatCount);
+    }
+
+    /**
+     * 增量补齐房间：按 SPECS 逐个检查，库里没有的就建房间 + 建座位。
+     * 已经有 A、B 两个房间的老库，跑完会多出 C~H，共 6 层楼。
+     */
+    private void ensureRooms() {
+        int created = 0;
+        for (RoomSpec spec : SPECS) {
+            Room room = findRoom(spec.name());
+            if (room != null) {
+                boolean changed = false;
+                if (room.getType() == null || room.getType().isBlank()) {
+                    room.setType(spec.type());
+                    changed = true;
+                }
+                if (changed) {
+                    roomRepository.save(room);
+                }
+                continue;
+            }
+            room = new Room(spec.name(), "图书馆", spec.floor(), spec.open(), spec.close());
+            room.setRowCount(spec.rows());
+            room.setColCount(spec.cols());
+            room.setDescription(spec.description());
+            room.setType(spec.type());
+            room = roomRepository.save(room);
+            createSeats(room, spec.prefix(), spec.rows(), spec.cols());
+            created++;
+            log.info("补齐房间：{}（{} × {}）", spec.name(), spec.rows(), spec.cols());
+        }
+        if (created > 0) {
+            log.info("共补齐 {} 个房间", created);
+        }
+    }
+
+    private Room findRoom(String name) {
+        return roomRepository.findAll().stream()
+                .filter(r -> name.equals(r.getName()))
+                .findFirst()
+                .orElse(null);
     }
 
     private List<Seat> createSeats(Room room, String prefix, int rows, int cols) {
@@ -124,22 +186,39 @@ public class DataInitializer implements CommandLineRunner {
     }
 
     /**
-     * 标签规则（汇报时可以直接讲这三点）：
+     * 标签规则（汇报时可以逐条讲）：
      * - 靠窗：每排的第一列和最后一列
-     * - 带插座：一楼自习室 A 整层都有
-     * - 安静区：二楼阅览室 B 整层都算
+     * - 带插座：自习室、研讨室整间都有
+     * - 安静区：阅览室整间都算
      */
     private String tagsOf(Room room, int col, int colCount) {
         List<String> tags = new ArrayList<>();
         if (col == 1 || col == colCount) {
             tags.add("WINDOW");
         }
-        if (room.getName().contains("A")) {
-            tags.add("PLUG");
-        } else {
+        String type = room.getType() == null ? "STUDY" : room.getType();
+        if ("READING".equals(type)) {
             tags.add("QUIET");
+        } else {
+            tags.add("PLUG");
         }
         return String.join(",", tags);
+    }
+
+    /** 老库里座位还没有标签时补一次，避免重启后筛选功能失效 */
+    private void backfillTags() {
+        List<Seat> all = seatRepository.findAll();
+        int fixed = 0;
+        for (Seat seat : all) {
+            if (seat.getTags() == null || seat.getTags().isBlank()) {
+                seat.setTags(tagsOf(seat.getRoom(), seat.getColNo(), seat.getRoom().getColCount()));
+                fixed++;
+            }
+        }
+        if (fixed > 0) {
+            seatRepository.saveAll(all);
+            log.info("补齐座位标签：{} 个", fixed);
+        }
     }
 
     /**
@@ -176,21 +255,6 @@ public class DataInitializer implements CommandLineRunner {
         }
         if (inserted > 0) {
             log.info("补录历史信用分流水：{} 条", inserted);
-        }
-    }
-
-    /** 老库里座位还没有标签时补一次，避免重启后筛选功能失效 */    private void backfillTags() {
-        List<Seat> all = seatRepository.findAll();
-        int fixed = 0;
-        for (Seat seat : all) {
-            if (seat.getTags() == null || seat.getTags().isBlank()) {
-                seat.setTags(tagsOf(seat.getRoom(), seat.getColNo(), seat.getRoom().getColCount()));
-                fixed++;
-            }
-        }
-        if (fixed > 0) {
-            seatRepository.saveAll(all);
-            log.info("补齐座位标签：{} 个", fixed);
         }
     }
 }

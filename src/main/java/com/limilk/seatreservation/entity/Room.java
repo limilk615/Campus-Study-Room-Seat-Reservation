@@ -52,6 +52,10 @@ public class Room {
     @Column(nullable = false)
     private Boolean enabled = true;
 
+    /** 房间类型：STUDY 自习室 / READING 阅览室 / SEMINAR 研讨室 */
+    @Column(length = 10)
+    private String type = "STUDY";
+
     @Column(length = 200)
     private String description;
 
@@ -152,5 +156,13 @@ public class Room {
 
     public void setDescription(String description) {
         this.description = description;
+    }
+
+    public String getType() {
+        return type;
+    }
+
+    public void setType(String type) {
+        this.type = type;
     }
 }

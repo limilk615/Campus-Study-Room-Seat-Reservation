@@ -1,8 +1,9 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { userStore, clearUser } from './store/user'
 import { authApi } from './api'
+import { startReminderLoop } from './utils/reminder'
 
 const route = useRoute()
 const router = useRouter()
@@ -12,6 +13,13 @@ const isAdmin = computed(() => userStore.user?.role === 'ADMIN')
 
 // 座位图属于"选座"这一栏，其余页面直接用路径高亮
 const activeMenu = computed(() => (route.path.startsWith('/rooms') ? '/rooms' : route.path))
+
+// 预约提醒：登录状态下每分钟检查一次，到点弹通知
+let stopReminder = null
+onMounted(() => {
+  stopReminder = startReminderLoop(() => !!userStore.user && userStore.user.role !== 'ADMIN')
+})
+onBeforeUnmount(() => stopReminder && stopReminder())
 
 async function logout() {
   try {
