@@ -166,7 +166,7 @@ async function submitRegister() {
         </el-button>
       </el-form>
 
-      <div class="tips">{{ tips }}</div>
+      <div class="tips" v-if="isAdmin">{{ tips }}</div>
 
       <div class="register-row" v-if="!isAdmin">
         <span>还没有账号？</span>
