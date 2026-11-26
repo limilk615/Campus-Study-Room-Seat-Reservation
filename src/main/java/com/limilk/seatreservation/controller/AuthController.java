@@ -3,6 +3,7 @@ package com.limilk.seatreservation.controller;
 import com.limilk.seatreservation.common.BizException;
 import com.limilk.seatreservation.common.Result;
 import com.limilk.seatreservation.dto.LoginRequest;
+import com.limilk.seatreservation.dto.RegisterRequest;
 import com.limilk.seatreservation.dto.UserVO;
 import com.limilk.seatreservation.entity.User;
 import com.limilk.seatreservation.repository.UserRepository;
@@ -31,6 +32,14 @@ public class AuthController {
     @PostMapping("/login")
     public Result<UserVO> login(@RequestBody LoginRequest request, HttpSession session) {
         User user = authService.login(request.studentNo, request.password);
+        SessionUtil.login(session, user.getId());
+        return Result.ok(UserVO.from(user));
+    }
+
+    /** 学生自助注册：注册成功直接登录，省得再输一遍 */
+    @PostMapping("/register")
+    public Result<UserVO> register(@RequestBody RegisterRequest request, HttpSession session) {
+        User user = authService.register(request.studentNo, request.name, request.password);
         SessionUtil.login(session, user.getId());
         return Result.ok(UserVO.from(user));
     }

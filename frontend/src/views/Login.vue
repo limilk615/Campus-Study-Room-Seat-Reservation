@@ -23,7 +23,7 @@ const DEMO = {
 const tips = computed(() =>
   isAdmin.value
     ? '演示管理员：admin / admin123，登录后进入管理后台'
-    : '演示学生：2023001 / 2023002 / 2023003，密码 123456'
+    : '演示学生：2023001 ~ 2023006，密码 123456；也可以自己注册'
 )
 
 function switchRole(next) {
@@ -64,6 +64,59 @@ async function submit() {
     // 失败提示已由请求拦截器统一弹出
   } finally {
     loading.value = false
+  }
+}
+
+// ---------- 学生注册 ----------
+const registerVisible = ref(false)
+const regLoading = ref(false)
+const regForm = reactive({
+  studentNo: '',
+  name: '',
+  password: '',
+  confirm: ''
+})
+
+function openRegister() {
+  regForm.studentNo = ''
+  regForm.name = ''
+  regForm.password = ''
+  regForm.confirm = ''
+  registerVisible.value = true
+}
+
+async function submitRegister() {
+  if (!regForm.studentNo || !regForm.name || !regForm.password) {
+    ElMessage.warning('学号、姓名、密码都要填')
+    return
+  }
+  if (!/^[A-Za-z0-9]{4,20}$/.test(regForm.studentNo.trim())) {
+    ElMessage.warning('学号只能是 4-20 位字母或数字')
+    return
+  }
+  if (regForm.password.length < 6) {
+    ElMessage.warning('密码至少 6 位')
+    return
+  }
+  if (regForm.password !== regForm.confirm) {
+    ElMessage.warning('两次输入的密码不一致')
+    return
+  }
+  regLoading.value = true
+  try {
+    const user = await authApi.register({
+      studentNo: regForm.studentNo.trim(),
+      name: regForm.name.trim(),
+      password: regForm.password
+    })
+    setUser(user)
+    registerVisible.value = false
+    ElMessage.success(`注册成功，已自动登录：${user.name}`)
+    router.push('/rooms')
+  } catch (e) {
+    // 提示由拦截器统一弹出（学号重复、格式不对等）
+  } finally {
+    regLoading.value = false
   }
 }
 </script>
@@ -115,10 +168,47 @@ async function submit() {
 
       <div class="tips">{{ tips }}</div>
 
+      <div class="register-row" v-if="!isAdmin">
+        <span>还没有账号？</span>
+        <el-button link type="primary" @click="openRegister">学生注册</el-button>
+        <span class="muted">（学号即登录账号）</span>
+      </div>
+
       <div class="role-hint" v-if="isAdmin">
         管理后台包含：预约管理 / 座位维护 / 用户信用 / 报修工单
       </div>
     </el-card>
+
+    <el-dialog v-model="registerVisible" title="学生注册" width="420px">
+      <el-form label-position="top">
+        <el-form-item label="学号（登录账号）">
+          <el-input v-model="regForm.studentNo" placeholder="4-20 位字母或数字，例如 2023007" size="large" clearable />
+        </el-form-item>
+        <el-form-item label="姓名">
+          <el-input v-model="regForm.name" placeholder="用于签到核对和管理端列表" size="large" clearable />
+        </el-form-item>
+        <el-form-item label="密码">
+          <el-input v-model="regForm.password" type="password" placeholder="至少 6 位，不能与学号相同" size="large" show-password />
+        </el-form-item>
+        <el-form-item label="确认密码">
+          <el-input
+            v-model="regForm.confirm"
+            type="password"
+            placeholder="再输一次"
+            size="large"
+            show-password
+            @keyup.enter="submitRegister"
+          />
+        </el-form-item>
+      </el-form>
+      <div class="reg-tip">
+        注册后自动登录，初始信用分 100 分；管理员账号不开放自助注册。
+      </div>
+      <template #footer>
+        <el-button @click="registerVisible = false">取消</el-button>
+        <el-button type="primary" :loading="regLoading" @click="submitRegister">注册并登录</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -199,5 +289,26 @@ async function submit() {
   background: #eef4ff;
   border-radius: 8px;
   padding: 8px;
+}
+
+.register-row {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 12px;
+  color: #8a91a3;
+}
+
+.register-row .muted {
+  color: #b3b8c4;
+}
+
+.reg-tip {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #9aa0ad;
+  line-height: 1.6;
 }
 </style>

@@ -38,6 +38,8 @@ request.interceptors.response.use(
 
 export const authApi = {
   login: (data) => request.post('/auth/login', data),
+  // 学生自助注册，成功后直接是登录态
+  register: (data) => request.post('/auth/register', data),
   me: () => request.get('/auth/me'),
   logout: () => request.post('/auth/logout')
 }

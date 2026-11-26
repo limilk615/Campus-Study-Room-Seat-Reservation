@@ -37,4 +37,39 @@ public class AuthService {
         }
         return user;
     }
+
+    /**
+     * 学生自助注册。
+     * 角色固定为 STUDENT —— 管理员账号只能由管理员在后台/初始化里创建，
+     * 否则任何人注册时传个 role=ADMIN 就进后台了。
+     */
+    public User register(String rawStudentNo, String rawName, String rawPassword) {
+        String studentNo = rawStudentNo == null ? "" : rawStudentNo.trim();
+        String name = rawName == null ? "" : rawName.trim();
+        String password = rawPassword == null ? "" : rawPassword;
+
+        if (studentNo.isEmpty() || name.isEmpty() || password.isEmpty()) {
+            throw new BizException(400, "学号、姓名、密码都不能为空");
+        }
+        if (!studentNo.matches("^[A-Za-z0-9]{4,20}$")) {
+            throw new BizException(400, "学号只能是 4-20 位字母或数字");
+        }
+        if (name.length() < 2 || name.length() > 20) {
+            throw new BizException(400, "姓名长度需在 2-20 个字符之间");
+        }
+        if (password.length() < 6 || password.length() > 32) {
+            throw new BizException(400, "密码长度需在 6-32 位之间");
+        }
+        if (password.equalsIgnoreCase(studentNo)) {
+            throw new BizException(400, "密码不能和学号相同，换一个更安全的密码");
+        }
+        if (userRepository.findByStudentNo(studentNo).isPresent()) {
+            throw new BizException(400, "该学号已注册，请直接登录");
+        }
+
+        User user = new User(studentNo, name, PasswordUtil.hash(password), "STUDENT");
+        user.setCredit(100);
+        userRepository.save(user);
+        return user;
+    }
 }

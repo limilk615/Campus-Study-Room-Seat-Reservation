@@ -22,8 +22,8 @@ public class WebConfig implements WebMvcConfigurer {
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(loginInterceptor)
                 .addPathPatterns("/api/**")
-                // 登录、健康检查不需要登录态
-                .excludePathPatterns("/api/auth/login", "/api/health");
+                // 登录、注册、健康检查不需要登录态
+                .excludePathPatterns("/api/auth/login", "/api/auth/register", "/api/health");
     }
 
     @Override
