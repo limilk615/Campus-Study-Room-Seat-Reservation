@@ -37,4 +37,19 @@ public class ReservationVO {
     public boolean canCancel;
     public boolean canAway;
     public boolean canBack;
+
+    /** 研讨室组队：总人数（含发起人），普通预约为 1 */
+    public Integer partySize;
+    /** 这条是成员记录时，指向主预约 id；发起人为空 */
+    public Long masterId;
+    /** 主预约的发起人姓名，成员在自己的列表里看"谁邀请我" */
+    public String ownerName;
+    /** 该预约所在房间是否研讨室，前端据此展示组队信息 */
+    public boolean seminar;
+    /** 主预约的成员名单与确认进度 */
+    public java.util.List<PartyMemberVO> members;
+
+    /** 受邀成员专用：现在能不能接受 / 拒绝邀请 */
+    public boolean canAccept;
+    public boolean canReject;
 }

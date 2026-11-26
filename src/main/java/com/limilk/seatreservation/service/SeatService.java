@@ -119,6 +119,12 @@ public class SeatService {
         List<SeatVO> seatVOs = new ArrayList<>(seats.size());
         int freeCount = 0;
 
+        /**
+         * 研讨室是整间使用的：只要该时段有人约走，整间都不能再被"按座位"拆开预约。
+         * 所以这里把整间的座位统一标成占用，前端看到的就只剩"整间已被预约"。
+         */
+        boolean seminarLocked = "SEMINAR".equals(room.getType()) && !seatOwner.isEmpty();
+
         for (Seat seat : seats) {
             SeatVO vo = new SeatVO();
             vo.id = seat.getId();
@@ -130,11 +136,13 @@ public class SeatService {
                     ? List.of()
                     : List.of(seat.getTags().split(","));
 
+            Long ownerId = seatOwner.get(seat.getId());
             if (seat.getStatus() == SeatStatus.MAINTENANCE) {
                 vo.status = "MAINTENANCE";
-            } else if (seatOwner.containsKey(seat.getId())) {
-                Long ownerId = seatOwner.get(seat.getId());
-                vo.status = (currentUserId != null && currentUserId.equals(ownerId)) ? "MINE" : "OCCUPIED";
+            } else if (ownerId != null && currentUserId != null && currentUserId.equals(ownerId)) {
+                vo.status = "MINE";
+            } else if (ownerId != null || seminarLocked) {
+                vo.status = "OCCUPIED";
             } else {
                 vo.status = "FREE";
                 freeCount++;

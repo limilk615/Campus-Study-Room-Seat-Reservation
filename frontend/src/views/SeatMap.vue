@@ -21,6 +21,18 @@ const selected = ref(null)
 const dialog = ref(false)
 const submitting = ref(false)
 
+// ---------- 研讨室组队 ----------
+const isSeminar = computed(() => room.value?.type === 'SEMINAR')
+const memberText = ref('')
+const memberNos = computed(() =>
+  memberText.value
+    .split(/[\s,，、;；]+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .filter((v, i, arr) => arr.indexOf(v) === i)
+)
+const partyTotal = computed(() => memberNos.value.length + 1)
+
 // ---------- 时间工具 ----------
 function pad(n) {
   return String(n).padStart(2, '0')
@@ -133,7 +145,9 @@ const statusText = {
 
 function clickSeat(seat) {
   if (seat.status === 'OCCUPIED') {
-    ElMessage.warning(`${seat.code} 在该时段已被他人预约`)
+    ElMessage.warning(isSeminar.value
+      ? '该研讨室在这个时段已被整间预约，换个时段或换一间吧'
+      : `${seat.code} 在该时段已被他人预约`)
     return
   }
   if (seat.status === 'MAINTENANCE') {
@@ -145,19 +159,27 @@ function clickSeat(seat) {
     return
   }
   selected.value = seat
+  memberText.value = ''
   dialog.value = true
 }
 
 async function confirmBook() {
+  if (isSeminar.value && partyTotal.value < 4) {
+    ElMessage.warning('研讨室需 4 人以上使用，请先添加同行同学的学号')
+    return
+  }
   submitting.value = true
   try {
     await reservationApi.create({
       seatId: selected.value.id,
       date: date.value,
       startTime: start.value,
-      endTime: end.value
+      endTime: end.value,
+      members: isSeminar.value ? memberNos.value : []
     })
-    ElMessage.success(`预约成功：${selected.value.code}`)
+    ElMessage.success(isSeminar.value
+      ? `组队预约已提交：共 ${partyTotal.value} 人，等待同学确认邀请`
+      : `预约成功：${selected.value.code}`)
     dialog.value = false
     selected.value = null
     await load()
@@ -252,10 +274,21 @@ watch([date, start, end], () => {
           </div>
         </div>
         <div class="head-right">
+          <el-tag v-if="isSeminar" type="warning" effect="plain" round>研讨室 · 整间使用</el-tag>
           <el-button size="small" @click="openRepair">报告故障</el-button>
           <el-tag type="success" effect="dark" round>空闲 {{ map?.freeCount ?? '-' }} 座</el-tag>
         </div>
       </div>
+
+      <el-alert
+        v-if="isSeminar"
+        type="warning"
+        :closable="false"
+        show-icon
+        class="seminar-tip"
+        title="研讨室需 4 人以上使用，且整间占用"
+        description="点任意空闲座位即可预约整间：填写 3 位以上同行同学的学号，系统会给每人发一条邀请；同学在“我的预约”里确认后名额才生效。开始前 15 分钟若确认人数不足 4 人，整队自动解散并扣发起人 5 分。"
+      />
 
       <div class="toolbar">
         <el-date-picker
@@ -326,17 +359,38 @@ watch([date, start, end], () => {
       <el-empty v-else description="暂无座位数据" />
     </el-card>
 
-    <el-dialog v-model="dialog" title="确认预约" width="420px">
+    <el-dialog v-model="dialog" :title="isSeminar ? '研讨室组队预约' : '确认预约'" width="460px">
       <el-descriptions :column="1" border v-if="selected">
         <el-descriptions-item label="阅览室">{{ room.name }}</el-descriptions-item>
-        <el-descriptions-item label="座位">{{ selected.code }}</el-descriptions-item>
+        <el-descriptions-item :label="isSeminar ? '发起人座位' : '座位'">{{ selected.code }}</el-descriptions-item>
         <el-descriptions-item label="日期">{{ date }}</el-descriptions-item>
         <el-descriptions-item label="时段">{{ start }} - {{ end }}</el-descriptions-item>
       </el-descriptions>
+
+      <div v-if="isSeminar" class="member-box">
+        <div class="member-head">
+          <span>同行同学学号</span>
+          <el-tag :type="partyTotal >= 4 ? 'success' : 'danger'" size="small" effect="plain">
+            当前 {{ partyTotal }} 人（含自己）{{ partyTotal >= 4 ? '· 已满足 4 人' : '· 还差 ' + (4 - partyTotal) + ' 人' }}
+          </el-tag>
+        </div>
+        <el-input
+          v-model="memberText"
+          type="textarea"
+          :rows="3"
+          placeholder="填同学学号，用空格或逗号分隔，例如：2023002 2023003 2023004"
+        />
+        <div class="member-hint">
+          学号会在提交时校验：必须存在、是该时段没课没约的同学；被邀请的人不占座，只有点了“接受”才生效。
+        </div>
+      </div>
+
       <div class="dialog-tip">开始后 15 分钟内需签到，逾期将记违约并扣 10 分</div>
       <template #footer>
         <el-button @click="dialog = false">再想想</el-button>
-        <el-button type="primary" :loading="submitting" @click="confirmBook">确认预约</el-button>
+        <el-button type="primary" :loading="submitting" @click="confirmBook">
+          {{ isSeminar ? '发送邀请并预约' : '确认预约' }}
+        </el-button>
       </template>
     </el-dialog>
     <el-dialog v-model="repairVisible" title="报告座位故障" width="420px">
@@ -501,5 +555,30 @@ watch([date, start, end], () => {
   margin-top: 12px;
   font-size: 12px;
   color: #e6a23c;
+}
+
+.seminar-tip {
+  margin-top: 14px;
+  border-radius: 10px;
+}
+
+.member-box {
+  margin-top: 16px;
+}
+
+.member-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  color: #5b6478;
+  margin-bottom: 8px;
+}
+
+.member-hint {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #9aa0ad;
+  line-height: 1.6;
 }
 </style>

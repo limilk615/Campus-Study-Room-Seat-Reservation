@@ -53,6 +53,8 @@ public class ReservationController {
     @PostMapping("/{id}/checkin")
     public Result<ReservationVO> checkin(@PathVariable Long id, HttpSession session) {
         Long userId = SessionUtil.currentUserId(session);
+        // 先做一遍超时/组队结算，避免"刚好卡在开始前 15 分钟"的组队绕过人数检查
+        reservationService.expireOverdue();
         return Result.ok(reservationService.checkin(userId, id));
     }
 
@@ -76,6 +78,21 @@ public class ReservationController {
     public Result<ReservationVO> away(@PathVariable Long id, HttpSession session) {
         Long userId = SessionUtil.currentUserId(session);
         return Result.ok(reservationService.away(userId, id));
+    }
+
+    /** 研讨室组队：接受同行邀请 */
+    @PostMapping("/{id}/accept")
+    public Result<ReservationVO> accept(@PathVariable Long id, HttpSession session) {
+        Long userId = SessionUtil.currentUserId(session);
+        reservationService.expireOverdue();
+        return Result.ok(reservationService.acceptInvite(userId, id));
+    }
+
+    /** 研讨室组队：拒绝同行邀请（不扣分） */
+    @PostMapping("/{id}/reject")
+    public Result<ReservationVO> reject(@PathVariable Long id, HttpSession session) {
+        Long userId = SessionUtil.currentUserId(session);
+        return Result.ok(reservationService.rejectInvite(userId, id));
     }
 
     /** 返回座位 */

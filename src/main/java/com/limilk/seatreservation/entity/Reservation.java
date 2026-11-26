@@ -76,6 +76,18 @@ public class Reservation {
     @Column(length = 24, unique = true)
     private String checkinCode;
 
+    /**
+     * 组队人数（含发起人）。普通单人预约为 1，研讨室预约为 4 人以上。
+     * 只有主预约（masterId 为空）的这个字段有意义，成员记录固定为 1。
+     */
+    private Integer partySize;
+
+    /** 成员记录指向的主预约 id；发起人自己这条为 null */
+    private Long masterId;
+
+    /** 主预约是否已经做过"开始前 15 分钟人数结算"，避免重复扣分 */
+    private Boolean partySettled;
+
     public Reservation() {
     }
 
@@ -189,5 +201,29 @@ public class Reservation {
 
     public void setCheckinCode(String checkinCode) {
         this.checkinCode = checkinCode;
+    }
+
+    public Integer getPartySize() {
+        return partySize;
+    }
+
+    public void setPartySize(Integer partySize) {
+        this.partySize = partySize;
+    }
+
+    public Long getMasterId() {
+        return masterId;
+    }
+
+    public void setMasterId(Long masterId) {
+        this.masterId = masterId;
+    }
+
+    public Boolean getPartySettled() {
+        return partySettled;
+    }
+
+    public void setPartySettled(Boolean partySettled) {
+        this.partySettled = partySettled;
     }
 }

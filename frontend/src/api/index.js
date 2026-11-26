@@ -57,7 +57,10 @@ export const reservationApi = {
   checkinByCode: (code) => request.post('/reservations/checkin-by-code', { code }),
   // 暂离 / 返回座位
   away: (id) => request.post(`/reservations/${id}/away`),
-  back: (id) => request.post(`/reservations/${id}/back`)
+  back: (id) => request.post(`/reservations/${id}/back`),
+  // 研讨室组队：接受 / 拒绝同行邀请
+  accept: (id) => request.post(`/reservations/${id}/accept`),
+  reject: (id) => request.post(`/reservations/${id}/reject`)
 }
 
 export const creditApi = {

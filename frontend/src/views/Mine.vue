@@ -16,12 +16,20 @@ const qrItem = ref(null)
 const scanning = ref(false)
 
 const tagType = {
+  INVITED: 'warning',
   BOOKED: 'warning',
   AWAY: 'primary',
   CHECKED_IN: 'success',
   COMPLETED: 'info',
   CANCELLED: 'info',
   NO_SHOW: 'danger'
+}
+
+// 组队预约里"已确认"的人数（含发起人）
+function confirmedCount(item) {
+  if (!item.members) return 1
+  const ok = item.members.filter((m) => ['BOOKED', 'CHECKED_IN', 'AWAY'].includes(m.status)).length
+  return ok + 1
 }
 
 const activeCount = computed(() =>
@@ -125,6 +133,36 @@ async function cancel(item) {
   }
 }
 
+// ---------- 研讨室组队邀请 ----------
+async function acceptInvite(item) {
+  try {
+    await reservationApi.accept(item.id)
+    ElMessage.success('已接受邀请，座位已为你保留')
+    await load()
+  } catch (e) {
+    await load()
+  }
+}
+
+async function rejectInvite(item) {
+  try {
+    await ElMessageBox.confirm(
+      `拒绝后这个名额会让出来，不扣信用分；发起人可能因人数不足解散组队。`,
+      '拒绝邀请',
+      { confirmButtonText: '确定拒绝', cancelButtonText: '再看看', type: 'warning' }
+    )
+  } catch (e) {
+    return
+  }
+  try {
+    await reservationApi.reject(item.id)
+    ElMessage.success('已拒绝邀请')
+    await load()
+  } catch (e) {
+    await load()
+  }
+}
+
 onMounted(load)
 
 // 倒计时：每 30 秒刷新一次，页面上能直接看到"还有多久开始 / 还剩多久"
@@ -143,6 +181,9 @@ function remainText(item) {
 
   if (item.status === 'BOOKED') {
     return startTs > now ? `距开始 ${mins(startTs - now)} 分钟` : `已开始 ${mins(startTs - now)} 分钟`
+  }
+  if (item.status === 'INVITED') {
+    return startTs > now ? `距开始 ${mins(startTs - now)} 分钟，请在开始前确认邀请` : '邀请已失效'
   }
   if (item.status === 'CHECKED_IN') {
     return endTs > now ? `还剩 ${mins(endTs - now)} 分钟` : '已到结束时间'
@@ -173,9 +214,30 @@ function remainText(item) {
           <div class="line1">
             <span class="room">{{ item.roomName }}</span>
             <el-tag :type="tagType[item.status]" size="small" effect="light">{{ item.statusText }}</el-tag>
+            <el-tag v-if="item.masterId" size="small" effect="plain" type="info">组队成员</el-tag>
+            <el-tag v-else-if="item.seminar && item.partySize > 1" size="small" effect="plain" type="warning">
+              组队 {{ item.partySize }} 人
+            </el-tag>
           </div>
           <div class="line2">{{ item.date }} · {{ item.start }} - {{ item.end }}</div>
           <div class="line3 countdown" v-if="remainText(item)">{{ remainText(item) }}</div>
+          <div class="line3 invite" v-if="item.masterId && item.ownerName">
+            {{ item.ownerName }} 邀请你参加本次研讨室讨论
+          </div>
+          <div class="line3 party" v-if="!item.masterId && item.members && item.members.length">
+            已确认 {{ confirmedCount(item) }} / {{ item.partySize }} 人（需 4 人以上）
+            <span class="member-chips">
+              <span
+                v-for="m in item.members"
+                :key="m.reservationId"
+                class="chip"
+                :class="{
+                  ok: ['BOOKED', 'CHECKED_IN', 'AWAY'].includes(m.status),
+                  no: m.status === 'CANCELLED'
+                }"
+              >{{ m.studentName }} · {{ m.statusText }}</span>
+            </span>
+          </div>
           <div class="line3" v-if="item.checkinAt">签到时间 {{ item.checkinAt }}</div>
           <div class="line3 away" v-if="item.status === 'AWAY'">
             暂离中，剩余 {{ item.awayLeftMinutes ?? 0 }} 分钟（截止 {{ item.awayUntil }}）
@@ -183,6 +245,17 @@ function remainText(item) {
         </div>
 
         <div class="actions">
+          <el-button
+            v-if="item.canAccept"
+            type="primary"
+            size="small"
+            @click="acceptInvite(item)"
+          >接受邀请</el-button>
+          <el-button
+            v-if="item.canReject"
+            size="small"
+            @click="rejectInvite(item)"
+          >拒绝</el-button>
           <el-button
             v-if="item.canCheckin"
             type="primary"
@@ -309,6 +382,44 @@ function remainText(item) {
 
 .line3.countdown {
   color: #2c6bed;
+}
+
+.line3.invite {
+  color: #d98520;
+}
+
+.line3.party {
+  color: #5b6478;
+}
+
+.member-chips {
+  display: inline-flex;
+  gap: 6px;
+  margin-left: 8px;
+  flex-wrap: wrap;
+  vertical-align: middle;
+}
+
+.chip {
+  padding: 1px 8px;
+  border-radius: 10px;
+  font-size: 11px;
+  background: #f3f4f8;
+  color: #8a91a3;
+  border: 1px solid #e5e7ef;
+}
+
+.chip.ok {
+  background: #eaf6ef;
+  color: #2f9e5e;
+  border-color: #bfe3cd;
+}
+
+.chip.no {
+  background: #fdeeee;
+  color: #d0453e;
+  border-color: #f3c9c6;
+  text-decoration: line-through;
 }
 
 .actions {

@@ -56,7 +56,7 @@ public class DataInitializer implements CommandLineRunner {
             new RoomSpec("六楼研讨室 G", "SEMINAR", 6, "09:00", "21:00", 2, 4, "G",
                     "研讨室，共 8 座，可用于课题讨论"),
             new RoomSpec("六楼研讨室 H", "SEMINAR", 6, "09:00", "21:00", 2, 3, "H",
-                    "小研讨室，共 6 座，适合 3-6 人")
+                    "小研讨室，共 6 座，适合 4-6 人")
     );
 
     private final UserRepository userRepository;
@@ -85,6 +85,7 @@ public class DataInitializer implements CommandLineRunner {
             ensureRooms();
             backfillTags();
             backfillCreditLogs();
+            ensureDemoStudents();
             return;
         }
 
@@ -96,6 +97,8 @@ public class DataInitializer implements CommandLineRunner {
         User li = new User("2023002", "李四", PasswordUtil.hash("123456"), "STUDENT");
         User wang = new User("2023003", "王五", PasswordUtil.hash("123456"), "STUDENT");
         List<User> users = userRepository.saveAll(List.of(admin, zhang, li, wang));
+        // 研讨室要 4 人以上，至少得凑够 4 个学生账号才能演示组队
+        ensureDemoStudents();
 
         // ---------- 房间与座位（6 层楼，5/6 层有研讨室） ----------
         ensureRooms();
@@ -203,6 +206,25 @@ public class DataInitializer implements CommandLineRunner {
             tags.add("PLUG");
         }
         return String.join(",", tags);
+    }
+
+    /**
+     * 研讨室规则要求 4 人以上，原有演示账号只有 3 个学生凑不齐一桌，
+     * 这里补齐 3 个学生账号（密码统一 123456），老库重启也会自动补上。
+     */
+    private void ensureDemoStudents() {
+        String[][] demo = {{"2023004", "赵六"}, {"2023005", "孙七"}, {"2023006", "周八"}};
+        int created = 0;
+        for (String[] d : demo) {
+            if (userRepository.findByStudentNo(d[0]).isPresent()) {
+                continue;
+            }
+            userRepository.save(new User(d[0], d[1], PasswordUtil.hash("123456"), "STUDENT"));
+            created++;
+        }
+        if (created > 0) {
+            log.info("补齐演示学生账号：{} 个（2023004 赵六 / 2023005 孙七 / 2023006 周八，密码均 123456）", created);
+        }
     }
 
     /** 老库里座位还没有标签时补一次，避免重启后筛选功能失效 */

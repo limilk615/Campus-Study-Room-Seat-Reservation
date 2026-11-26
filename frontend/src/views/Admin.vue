@@ -344,6 +344,14 @@ function onTabChange(name) {
           <el-table-column label="时段" width="110">
             <template #default="{ row }">{{ row.start }}-{{ row.end }}</template>
           </el-table-column>
+          <el-table-column label="人数" width="110">
+            <template #default="{ row }">
+              <el-tag v-if="row.partySize > 1" size="small" type="warning" effect="plain">
+                {{ row.partySize }} 人组队
+              </el-tag>
+              <span v-else class="muted">单人</span>
+            </template>
+          </el-table-column>
           <el-table-column label="状态" width="90">
             <template #default="{ row }">
               <el-tag size="small" :type="statusType[row.status]">{{ row.statusText }}</el-tag>

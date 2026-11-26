@@ -7,6 +7,8 @@ package com.limilk.seatreservation.entity;
  * BOOKED / CHECKED_IN → CANCELLED（已取消，用户主动）
  */
 public enum ReservationStatus {
+    /** 研讨室组队邀请：受邀成员尚未确认，此状态不占用座位 */
+    INVITED,
     /** 已预约，等待签到 */
     BOOKED,
     /** 已签到，座位使用中 */

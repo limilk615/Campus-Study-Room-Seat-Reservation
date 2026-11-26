@@ -40,6 +40,8 @@ public class CreditService {
     public static final String TYPE_LATE_CANCEL = "LATE_CANCEL";
     public static final String TYPE_ADMIN_ADJUST = "ADMIN_ADJUST";
     public static final String TYPE_REPAIR = "REPAIR";
+    /** 研讨室组队人数不足，整队解散 */
+    public static final String TYPE_PARTY_FAIL = "PARTY_FAIL";
 
     private final CreditLogRepository creditLogRepository;
     private final UserRepository userRepository;
@@ -128,6 +130,7 @@ public class CreditService {
             case TYPE_LATE_CANCEL -> "迟到取消";
             case TYPE_ADMIN_ADJUST -> "管理员调整";
             case TYPE_REPAIR -> "有效报修";
+            case TYPE_PARTY_FAIL -> "研讨室人数不足";
             default -> c.getType();
         };
         vo.reason = c.getReason();

@@ -50,6 +50,29 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
                            @Param("endTime") LocalTime endTime,
                            @Param("statuses") Collection<ReservationStatus> statuses);
 
+    /**
+     * 研讨室整间冲突：研讨室是整间使用的，任何一个座位被占就等于整间被占。
+     * 所以这里判断的是"房间 + 时段"是否重叠，而不是单个座位。
+     */
+    @Query("select count(r) from Reservation r "
+            + "where r.seat.room.id = :roomId and r.reserveDate = :date "
+            + "and r.status in :statuses "
+            + "and r.startTime < :endTime and r.endTime > :startTime")
+    long countRoomConflict(@Param("roomId") Long roomId,
+                           @Param("date") LocalDate date,
+                           @Param("startTime") LocalTime startTime,
+                           @Param("endTime") LocalTime endTime,
+                           @Param("statuses") Collection<ReservationStatus> statuses);
+
+    /** 组队成员：按主预约查全部成员记录 */
+    List<Reservation> findByMasterIdOrderByIdAsc(Long masterId);
+
+    /** 组队成员里已确认的人数（BOOKED / CHECKED_IN / AWAY 才算真正到位） */
+    long countByMasterIdAndStatusIn(Long masterId, Collection<ReservationStatus> statuses);
+
+    /** 某条成员记录的反查（成员取消后，主预约看进度用得到） */
+    List<Reservation> findByMasterIdAndUserId(Long masterId, Long userId);
+
     /** 某人某天的预约次数（用于每日上限校验，已取消的不算） */
     long countByUserIdAndReserveDateAndStatusNot(Long userId, LocalDate date, ReservationStatus status);
 
