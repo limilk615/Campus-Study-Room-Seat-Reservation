@@ -7,7 +7,7 @@ import { authApi } from './api'
 const route = useRoute()
 const router = useRouter()
 
-const showNav = computed(() => route.path !== '/login')
+const showNav = computed(() => route.path !== '/login' && route.path !== '/admin/login')
 const isAdmin = computed(() => userStore.user?.role === 'ADMIN')
 
 // 座位图属于"选座"这一栏，其余页面直接用路径高亮

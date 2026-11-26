@@ -58,6 +58,12 @@ async function submit() {
         演示账号：2023001 / 2023002 / 2023003，密码 123456<br />
         管理员：admin / admin123
       </div>
+
+      <div class="admin-entry">
+        <el-button link type="primary" @click="router.push('/admin/login')">
+          管理员登录 →
+        </el-button>
+      </div>
     </el-card>
   </div>
 </template>
@@ -100,5 +106,10 @@ async function submit() {
   font-size: 12px;
   color: #9aa0ad;
   text-align: center;
+}
+
+.admin-entry {
+  text-align: center;
+  margin-top: 6px;
 }
 </style>

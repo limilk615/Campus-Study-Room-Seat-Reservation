@@ -1,11 +1,13 @@
 package com.limilk.seatreservation.config;
 
+import com.limilk.seatreservation.entity.CreditLog;
 import com.limilk.seatreservation.entity.Reservation;
 import com.limilk.seatreservation.entity.ReservationStatus;
 import com.limilk.seatreservation.entity.Room;
 import com.limilk.seatreservation.entity.Seat;
 import com.limilk.seatreservation.entity.SeatStatus;
 import com.limilk.seatreservation.entity.User;
+import com.limilk.seatreservation.repository.CreditLogRepository;
 import com.limilk.seatreservation.repository.ReservationRepository;
 import com.limilk.seatreservation.repository.RoomRepository;
 import com.limilk.seatreservation.repository.SeatRepository;
@@ -35,13 +37,13 @@ public class DataInitializer implements CommandLineRunner {
     private final RoomRepository roomRepository;
     private final SeatRepository seatRepository;
     private final ReservationRepository reservationRepository;
-    private final com.limilk.seatreservation.repository.CreditLogRepository creditLogRepository;
+    private final CreditLogRepository creditLogRepository;
 
     public DataInitializer(UserRepository userRepository,
                            RoomRepository roomRepository,
                            SeatRepository seatRepository,
                            ReservationRepository reservationRepository,
-                           com.limilk.seatreservation.repository.CreditLogRepository creditLogRepository) {
+                           CreditLogRepository creditLogRepository) {
         this.userRepository = userRepository;
         this.roomRepository = roomRepository;
         this.seatRepository = seatRepository;
@@ -165,9 +167,7 @@ public class DataInitializer implements CommandLineRunner {
             }
             User user = r.getUser();
             int after = user.getCredit();
-            com.limilk.seatreservation.entity.CreditLog creditLog =
-                    new com.limilk.seatreservation.entity.CreditLog(
-                            user, delta, after - delta, after, type, reason);
+            CreditLog creditLog = new CreditLog(user, delta, after - delta, after, type, reason);
             creditLog.setReservationId(r.getId());
             creditLog.setSeatCode(r.getSeat().getCode());
             creditLog.setReserveDate(r.getReserveDate());
