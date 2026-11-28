@@ -39,6 +39,14 @@ cookies.txt
 # ===== 临时文件 =====
 .tmp/
 
+# ===== 汇报材料（PPT / 文档 / 截图不入库）=====
+*.pptx
+*.docx
+*.pdf
+*.key
+*.odp
+assets/
+
 # ===== 其他 =====
 .vscode/
 .venv/
