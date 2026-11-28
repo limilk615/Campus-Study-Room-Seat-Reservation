@@ -12,17 +12,34 @@
 
 ```
 seat-reservation/
+├── pom.xml                              Maven 依赖与构建配置
+├── src/main/resources/application.yml   端口、数据源、JPA 等配置
 ├── src/main/java/com/limilk/seatreservation/
-│   ├── controller/   接口控制层，参数校验与 Session 鉴权
-│   ├── service/      业务规则：预约、信用分、组队、报修、封禁恢复
-│   ├── repository/   JPA 数据访问
-│   ├── entity/       数据实体与状态枚举
-│   ├── dto/          请求 / 视图对象
-│   ├── common/       统一返回结构与业务异常
-│   └── config/       跨域、拦截器与演示种子数据初始化
-├── frontend/
-│   └── src/views/    登录、阅览室列表、座位图、我的预约、信用记录、报修、管理后台
-└── pom.xml
+│   ├── SeatReservationApplication.java  Spring Boot 启动入口
+│   ├── controller/   各模块 REST 接口：登录、房间座位、预约、信用、报修、管理端
+│   ├── service/      业务规则：登录校验、预约履约、信用分与封禁恢复、报修、座位、管理员身份校验
+│   ├── repository/   各实体的 JPA 数据访问接口
+│   ├── entity/       数据库实体类与预约、座位状态枚举
+│   ├── dto/          接口请求参数与返回视图对象（VO）
+│   ├── interceptor/  登录拦截器，校验 Session 登录态
+│   ├── common/       统一返回结构 Result、业务异常 BizException、全局异常处理
+│   ├── config/       跨域与拦截器配置、演示种子数据初始化
+│   ├── web/          健康检查接口
+│   └── util/         密码比对、会话取值、时间处理工具类
+└── frontend/
+    ├── index.html          前端入口页面
+    ├── package.json        前端依赖与启动脚本
+    ├── vite.config.js      Vite 构建与代理配置
+    └── src/
+        ├── main.js         应用入口，注册 Vue、路由与 Element Plus
+        ├── App.vue         根组件与导航外壳
+        ├── style.css       全局样式
+        ├── api/index.js    后端接口封装（axios）
+        ├── router/index.js 路由表与页面守卫
+        ├── store/user.js   当前登录用户状态
+        ├── utils/reminder.js 预约到点提醒轮询
+        └── views/          页面：Login 登录、Rooms 阅览室列表、SeatMap 座位图、
+                             Mine 我的预约、Credit 信用记录、Repairs 我的报修、Admin 管理后台
 ```
 
 ## 本地运行
