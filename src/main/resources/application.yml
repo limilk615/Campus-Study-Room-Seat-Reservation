@@ -12,9 +12,9 @@ spring:
 
   datasource:
     # createDatabaseIfNotExist=true：库不存在时自动创建，避免手动建库
-    url: jdbc:mysql://localhost:3306/seat_reservation?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false&createDatabaseIfNotExist=true
+    url: jdbc:mysql://localhost:3307/seat_reservation?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false&createDatabaseIfNotExist=true
     username: root
-    password: "sun060324."     # 本机 MySQL root 密码（课设演示用；正式项目应放环境变量）
+    password: ""     # 备用 3307 实例 root 空密码（原 3306 服务崩溃，临时切换；恢复后改回 3306 与原密码）
     driver-class-name: com.mysql.cj.jdbc.Driver
 
   jpa:

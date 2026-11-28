@@ -42,6 +42,8 @@ public class CreditService {
     public static final String TYPE_REPAIR = "REPAIR";
     /** 研讨室组队人数不足，整队解散 */
     public static final String TYPE_PARTY_FAIL = "PARTY_FAIL";
+    /** 封禁期满，自动恢复信用分 */
+    public static final String TYPE_BAN_RESTORE = "BAN_RESTORE";
 
     private final CreditLogRepository creditLogRepository;
     private final UserRepository userRepository;
@@ -92,6 +94,28 @@ public class CreditService {
         return apply(user, delta, TYPE_ADMIN_ADJUST, "管理员调整：" + reason.trim(), null);
     }
 
+    /**
+     * 封禁期满自动恢复：封禁截止时间已过的，解除封禁并把信用分恢复到阈值（60 分）。
+     * 在登录和预约校验前调用，避免用户卡在"封禁已到期但分数仍低于阈值"的状态。
+     */
+    @Transactional
+    public void restoreIfBanExpired(User user) {
+        if (user.getBannedUntil() == null) {
+            return;
+        }
+        if (user.getBannedUntil().isAfter(LocalDateTime.now())) {
+            return;
+        }
+        int before = user.getCredit() == null ? 0 : user.getCredit();
+        int after = Math.max(before, CREDIT_THRESHOLD);
+        user.setCredit(after);
+        user.setBannedUntil(null);
+        CreditLog creditLog = new CreditLog(user, after - before, before, after,
+                TYPE_BAN_RESTORE, "封禁期满，信用分恢复至 " + CREDIT_THRESHOLD + " 分");
+        creditLogRepository.save(creditLog);
+        log.info("封禁期满自动恢复：user={} {} -> {}", user.getStudentNo(), before, after);
+    }
+
     /** 信用记录页用的汇总：分数、距封禁、违约次数、流水 */
     @Transactional(readOnly = true)
     public CreditSummaryVO summary(Long userId) {
@@ -131,6 +155,7 @@ public class CreditService {
             case TYPE_ADMIN_ADJUST -> "管理员调整";
             case TYPE_REPAIR -> "有效报修";
             case TYPE_PARTY_FAIL -> "研讨室人数不足";
+            case TYPE_BAN_RESTORE -> "封禁期满恢复";
             default -> c.getType();
         };
         vo.reason = c.getReason();

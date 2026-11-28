@@ -80,6 +80,7 @@ public class DataInitializer implements CommandLineRunner {
     @Override
     @Transactional
     public void run(String... args) {
+        ensurePlaintextPasswords();
         if (userRepository.count() > 0) {
             log.info("检测到已有数据，执行增量补齐");
             ensureRooms();
@@ -206,6 +207,24 @@ public class DataInitializer implements CommandLineRunner {
             tags.add("PLUG");
         }
         return String.join(",", tags);
+    }
+
+    /**
+     * 演示账号密码迁移为明文存储：老库里历史上存的是 SHA-256 哈希，
+     * 这里把已知演示账号的密码重置为明文，保证演示账号可以直接登录。
+     */
+    private void ensurePlaintextPasswords() {
+        resetPassword("admin", "admin123");
+        for (String no : List.of("2023001", "2023002", "2023003", "2023004", "2023005", "2023006")) {
+            resetPassword(no, "123456");
+        }
+    }
+
+    private void resetPassword(String studentNo, String plain) {
+        userRepository.findByStudentNo(studentNo).ifPresent(u -> {
+            u.setPasswordHash(PasswordUtil.hash(plain));
+            userRepository.save(u);
+        });
     }
 
     /**

@@ -13,9 +13,11 @@ import java.time.format.DateTimeFormatter;
 public class AuthService {
 
     private final UserRepository userRepository;
+    private final CreditService creditService;
 
-    public AuthService(UserRepository userRepository) {
+    public AuthService(UserRepository userRepository, CreditService creditService) {
         this.userRepository = userRepository;
+        this.creditService = creditService;
     }
 
     /**
@@ -31,6 +33,10 @@ public class AuthService {
         if (!PasswordUtil.matches(rawPassword, user.getPasswordHash())) {
             throw new BizException(401, "学号或密码错误");
         }
+
+        // 封禁已到期的，先自动恢复信用分并解除封禁，再做封禁校验
+        creditService.restoreIfBanExpired(user);
+
         if (user.getBannedUntil() != null && user.getBannedUntil().isAfter(LocalDateTime.now())) {
             throw new BizException(403, "账号已被限制预约至 "
                     + user.getBannedUntil().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")));

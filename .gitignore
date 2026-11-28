@@ -32,6 +32,10 @@ yarn-error.log*
 logs/
 build.log
 
+# ===== 本地数据库实例与会话文件 =====
+mysql-data/
+cookies.txt
+
 # ===== 临时文件 =====
 .tmp/
 

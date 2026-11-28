@@ -1,33 +1,21 @@
 package com.limilk.seatreservation.util;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-
 /**
- * 密码工具：数据库里只保存哈希值，不保存明文。
- * 课设规模用 SHA-256 足够；正式项目应换成 BCrypt（带随机盐、可调计算强度）。
+ * 密码工具（课设演示版）：密码以明文形式存库，不做哈希。
+ * 注意：这只是课程演示的简化实现，正式环境禁止明文存储密码，应使用 BCrypt 等带盐慢哈希。
  */
 public final class PasswordUtil {
 
     private PasswordUtil() {
     }
 
+    /** 演示版直接返回原文，保留方法名以减少上层改动 */
     public static String hash(String raw) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] bytes = digest.digest(raw.getBytes(StandardCharsets.UTF_8));
-            StringBuilder sb = new StringBuilder(bytes.length * 2);
-            for (byte b : bytes) {
-                sb.append(String.format("%02x", b));
-            }
-            return sb.toString();
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("当前 JDK 不支持 SHA-256", e);
-        }
+        return raw == null ? "" : raw;
     }
 
-    public static boolean matches(String raw, String hashed) {
-        return hashed != null && hashed.equals(hash(raw));
+    /** 明文比对 */
+    public static boolean matches(String raw, String stored) {
+        return stored != null && stored.equals(raw);
     }
 }

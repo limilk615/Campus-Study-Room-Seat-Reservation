@@ -661,6 +661,8 @@ public class ReservationService {
     }
 
     private void checkUserAllowed(User user) {
+        // 封禁已到期的，先自动恢复信用分并解除封禁
+        creditService.restoreIfBanExpired(user);
         if (user.getBannedUntil() != null && user.getBannedUntil().isAfter(LocalDateTime.now())) {
             throw new BizException(403, "账号被限制预约至 " + user.getBannedUntil().format(DT_FMT));
         }

@@ -27,7 +27,7 @@ public class User {
     @Column(nullable = false, length = 20)
     private String name;
 
-    /** 密码的哈希值，不存明文 */
+    /** 密码（课设演示版明文存库，字段名沿用 passwordHash） */
     @Column(nullable = false, length = 64)
     private String passwordHash;
 
